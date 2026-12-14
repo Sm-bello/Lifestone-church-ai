@@ -20,7 +20,7 @@ export function HeroSection({ stars: _stars }: { stars: number }) {
           <div className="inline-flex max-w-full items-center justify-center gap-2 rounded-full border border-accent-cyan/30 bg-accent-cyan/10 px-4 py-1.5 text-xs font-semibold text-accent-cyan shadow-sm">
             <span className="h-2 w-2 shrink-0 rounded-full bg-accent-cyan animate-pulse" />
             <span className="text-balance">
-              NEW IN v1.3.0: Motion Video Themes, World Mode (438 Bibles), Audio Mode &amp; ~52 MB Smart Updates
+              NEW IN v1.3.1: Audio Bible Allow-Key, HDMI Sound Routing, Live Screen Override &amp; ~18–22 MB Smart Updates
             </span>
           </div>
           <span className="text-accent-gold uppercase tracking-widest text-sm font-semibold">

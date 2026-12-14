@@ -9,13 +9,15 @@ export interface BuildEditionInfo {
   platform: "windows" | "macos" | "linux"
   aiVaultReady: boolean
   aiVaultSavedBytes: number
+  bibleVaultReady?: boolean
+  bibleVaultSavedBytes?: number
 }
 
 const DEFAULT_EDITION_INFO: BuildEditionInfo = {
   edition: "standard",
   hasLocalWhisper: true,
   hasLocalOnnx: true,
-  appVersion: "1.3.0",
+  appVersion: "1.3.1",
   platform:
     typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent)
       ? "macos"
@@ -24,6 +26,8 @@ const DEFAULT_EDITION_INFO: BuildEditionInfo = {
         : "windows",
   aiVaultReady: false,
   aiVaultSavedBytes: 0,
+  bibleVaultReady: false,
+  bibleVaultSavedBytes: 0,
 }
 
 let cachedEdition: BuildEditionInfo | null = null

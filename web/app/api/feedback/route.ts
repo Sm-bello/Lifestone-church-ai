@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.0",
+  id: "cmd-release-alert-v1.3.1",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V130",
+  signature: "LS-CMD-OFFICIAL-V131",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.0",
-  text: "New Build in Town — Lifestone v1.3.0 is now live! Featuring Motion Video Theme Backgrounds (looping & dimmed behind Scripture overlays), World Mode (438 offline regional Bibles), Audio Mode, Lifestone Lite full parity for low-spec PCs, and the ~30 MB Smart In-App Updater. Click the Update bell in your top toolbar to upgrade!",
-  timestamp: 1765224000000,
+  releaseVersion: "1.3.1",
+  text: "New Build in Town — Lifestone v1.3.1 is now live! Featuring one-click Audio Bible Allow Key gating (with Internet reminder), automatic Live Screen Display Override across Projector & NDI, HDMI Cable Audio Output routing, and Dual-Edition Smart Delta Updates (~22 MB Standard / ~18 MB Lite). Click the Update bell in your top toolbar to upgrade!",
+  timestamp: 1765720000000,
 };
 
 export async function GET() {

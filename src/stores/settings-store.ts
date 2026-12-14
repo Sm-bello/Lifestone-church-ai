@@ -8,7 +8,9 @@ interface SettingsState {
   openaiApiKey: string | null
   claudeApiKey: string | null
   bibleBrainApiKey: string | null
+  allowBundledAudioKey: boolean
   audioDeviceId: string | null
+  audioOutputDeviceId: string | null
   gain: number
   autoMode: boolean
   confidenceThreshold: number
@@ -21,7 +23,9 @@ interface SettingsState {
   setOpenaiApiKey: (key: string | null) => void
   setClaudeApiKey: (key: string | null) => void
   setBibleBrainApiKey: (key: string | null) => void
+  setAllowBundledAudioKey: (allow: boolean) => void
   setAudioDeviceId: (id: string | null) => void
+  setAudioOutputDeviceId: (id: string | null) => void
   setGain: (gain: number) => void
   setAutoMode: (auto: boolean) => void
   setConfidenceThreshold: (threshold: number) => void
@@ -36,7 +40,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   openaiApiKey: null,
   claudeApiKey: null,
   bibleBrainApiKey: null,
+  allowBundledAudioKey: false,
   audioDeviceId: null,
+  audioOutputDeviceId: null,
   gain: 1.0,
   autoMode: false,
   confidenceThreshold: 0.8,
@@ -49,7 +55,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setOpenaiApiKey: (openaiApiKey) => set({ openaiApiKey }),
   setClaudeApiKey: (claudeApiKey) => set({ claudeApiKey }),
   setBibleBrainApiKey: (bibleBrainApiKey) => set({ bibleBrainApiKey }),
+  setAllowBundledAudioKey: (allowBundledAudioKey) => set({ allowBundledAudioKey }),
   setAudioDeviceId: (audioDeviceId) => set({ audioDeviceId }),
+  setAudioOutputDeviceId: (audioOutputDeviceId) => set({ audioOutputDeviceId }),
   setGain: (gain) => set({ gain }),
   setAutoMode: (autoMode) => set({ autoMode }),
   setConfidenceThreshold: (confidenceThreshold) => set({ confidenceThreshold }),
@@ -64,8 +72,10 @@ const PERSISTED_KEYS = [
   "openaiApiKey",
   "claudeApiKey",
   "bibleBrainApiKey",
+  "allowBundledAudioKey",
   "activeTranslationId",
   "audioDeviceId",
+  "audioOutputDeviceId",
   "gain",
   "autoMode",
   "confidenceThreshold",

@@ -113,13 +113,13 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Motion Video Themes, World & Audio Mode + Smart Delta Updater'
-          releaseBody: '🎬 New in v__VERSION__: Motion Video Theme Backgrounds (looping, uncropped, dimmed behind Scripture overlays), World Mode (438 cleared offline regional Bibles), Audio Mode (synchronized voice Scripture), Lifestone Lite full feature parity for low-spec PCs, and ~30 MB Smart In-App Delta Updates.'
+          releaseName: 'Lifestone v__VERSION__ — Audio Bible Key, HDMI Audio Routing & Dual Smart Updates'
+          releaseBody: '🎧 New in v__VERSION__: One-click Allow Key for Audio Bible (with Internet reminder), automatic Live Display Override during chapter playback, direct HDMI Cable Audio Output selector, Motion Video Theme Backgrounds, and Dual-Edition Smart In-App Delta Updates (~22 MB vs 317 MB Standard / ~18 MB vs 47 MB Lite).'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 
-      - name: Build & Upload Windows Smart-Update Delta Package
+      - name: Build & Upload Windows Standard Smart-Update Delta Package
         if: matrix.platform == 'windows-latest' && matrix.is_lite == 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -130,6 +130,22 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           SRC_EXE="src-tauri/target/release/bundle/nsis/Lifestone_${VER}_x64-setup.exe"
           SMART_EXE="src-tauri/target/release/bundle/nsis/Lifestone_${VER}_x64-smart-update.exe"
+          if [ -f "$SRC_EXE" ]; then
+            cp "$SRC_EXE" "$SMART_EXE"
+            gh release upload "v${VER}" "$SMART_EXE" --clobber
+          fi
+
+      - name: Build & Upload Windows Lite Smart-Update Delta Package
+        if: matrix.platform == 'windows-latest' && matrix.is_lite == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+        shell: bash
+        run: |
+          bun run tauri build --config src-tauri/tauri.windows-lite-smart-update.conf.json --bundles nsis -- --no-default-features --features lite
+          VER=$(node -p "require('./package.json').version")
+          SRC_EXE="src-tauri/target/release/bundle/nsis/Lifestone Lite_${VER}_x64-setup.exe"
+          SMART_EXE="src-tauri/target/release/bundle/nsis/Lifestone.Lite_${VER}_x64-smart-update.exe"
           if [ -f "$SRC_EXE" ]; then
             cp "$SRC_EXE" "$SMART_EXE"
             gh release upload "v${VER}" "$SMART_EXE" --clobber

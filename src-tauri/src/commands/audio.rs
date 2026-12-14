@@ -12,3 +12,11 @@ pub fn get_audio_devices(
 ) -> Result<Vec<DeviceInfo>, String> {
     lifestone_audio::device::enumerate_devices().map_err(|e| e.to_string())
 }
+
+/// List all available audio output devices (speakers, headphones, HDMI TV/projector audio).
+#[tauri::command]
+pub fn get_audio_output_devices(
+    _state: State<'_, Mutex<AppState>>,
+) -> Result<Vec<DeviceInfo>, String> {
+    lifestone_audio::device::enumerate_output_devices().map_err(|e| e.to_string())
+}

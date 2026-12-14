@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { invoke } from "@tauri-apps/api/core"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -42,8 +43,13 @@ import {
   GraduationCapIcon,
   BrainCircuitIcon,
   AwardIcon,
+  Volume2Icon,
+  WifiIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
 } from "lucide-react"
 import { useSettingsStore, useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
+import { useAudioOutputs } from "@/hooks/use-audio-outputs"
 import { useBuildEdition } from "@/hooks/use-build-edition"
 import { resolveBuildTimeBibleBrainKey } from "@/lib/bible-brain-provider"
 import { useTutorialStore } from "@/stores/tutorial-store"
@@ -114,9 +120,12 @@ function AudioSection() {
   const {
     audioDeviceId,
     setAudioDeviceId,
+    audioOutputDeviceId,
+    setAudioOutputDeviceId,
     gain,
     setGain,
   } = useSettingsStore()
+  const audioOutputs = useAudioOutputs()
 
   const [devices, setDevices] = useState<DeviceInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -194,6 +203,70 @@ function AudioSection() {
         <p className="text-[0.625rem] text-muted-foreground">
           Amplifies the incoming audio signal before transcription. 50% is unity
           gain.
+        </p>
+      </div>
+
+      {/* Audio Output / HDMI Cable Routing */}
+      <div className="flex flex-col gap-2 border-t border-border pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              <Volume2Icon className="size-3.5" />
+              Audio Output (Speakers / HDMI Cable)
+            </label>
+            {audioOutputs.hasHdmiOutput && (
+              <Badge variant="outline" className="border-emerald-500/40 text-[0.55rem] text-emerald-300">
+                HDMI Audio Ready
+              </Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {audioOutputs.hasRedactedLabels && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="h-6 text-[0.625rem]"
+                onClick={() => void audioOutputs.unlockDeviceLabels()}
+              >
+                Reveal Device Names
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              className="h-6 w-6"
+              title="Refresh audio output devices"
+              onClick={() => void audioOutputs.refreshOutputs()}
+            >
+              <RefreshCwIcon className={`size-3 ${audioOutputs.loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
+        </div>
+        <Select
+          value={audioOutputDeviceId ?? "__default__"}
+          onValueChange={(v) => setAudioOutputDeviceId(v === "__default__" ? null : v)}
+        >
+          <SelectTrigger className="h-8 text-xs">
+            <SelectValue placeholder="System default speakers" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__default__">System default output</SelectItem>
+            {audioOutputs.browserOutputs
+              .filter((o) => o.sinkId !== "default")
+              .map((out) => (
+                <SelectItem key={out.sinkId} value={out.sinkId}>
+                  {out.isHdmi ? `📺 HDMI · ${out.label}` : out.label}
+                </SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+        <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
+          Choose your HDMI TV, sanctuary soundboard, or speakers for Audio Mode
+          chapter playback.{" "}
+          {!audioOutputs.hasHdmiOutput &&
+            "No HDMI audio device detected yet — connect an audio-capable HDMI display/projector and click Refresh."}
         </p>
       </div>
     </div>
@@ -496,11 +569,44 @@ function DisplayModeSection() {
 /* -------------------------------------------------------------------------- */
 
 function ApiKeysSection() {
-  const { deepgramApiKey, sttProvider, bibleBrainApiKey, setBibleBrainApiKey } =
-    useSettingsStore()
+  const {
+    deepgramApiKey,
+    sttProvider,
+    bibleBrainApiKey,
+    setBibleBrainApiKey,
+    allowBundledAudioKey,
+    setAllowBundledAudioKey,
+  } = useSettingsStore()
   const [bbInput, setBbInput] = useState(bibleBrainApiKey ?? "")
   const [bbSaved, setBbSaved] = useState(false)
   const buildTimeKeyPresent = Boolean(resolveBuildTimeBibleBrainKey())
+
+  const handleAllowBundledKey = () => {
+    setAllowBundledAudioKey(true)
+    toast.success("Audio Bible API Key Allowed", {
+      description: "Internet connection is required to stream Faith Comes By Hearing chapter audio.",
+    })
+    const audioStore = useAudioModeStore.getState()
+    const shouldReturnToAudio = audioStore.returnToAudioAfterKeyAllow || audioStore.enabled
+    if (shouldReturnToAudio) {
+      audioStore.setReturnToAudioAfterKeyAllow(false)
+      useSettingsDialogStore.getState().closeSettings()
+      if (!audioStore.enabled) {
+        void audioStore.toggleAudioMode(true)
+      } else {
+        audioStore.setConsoleOpen(true)
+        void audioStore.loadLanguages()
+      }
+    }
+  }
+
+  const handleRevokeBundledKey = () => {
+    setAllowBundledAudioKey(false)
+    const audioStore = useAudioModeStore.getState()
+    if (audioStore.enabled && !useSettingsStore.getState().bibleBrainApiKey?.trim()) {
+      audioStore.pause()
+    }
+  }
 
   const handleSaveBibleBrainKey = () => {
     const trimmed = bbInput.trim() || null
@@ -538,52 +644,118 @@ function ApiKeysSection() {
         </p>
       </div>
 
-      {/* Optional Bible Brain API Key override for Audio Mode */}
-      <div className="flex flex-col gap-2 border-t border-border pt-4">
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Bible Brain API Key (Audio Mode)
-          </label>
-          {bibleBrainApiKey ? (
-            <Badge variant="outline" className="border-sky-500/40 text-[0.5rem] text-sky-300">
-              Override active
-            </Badge>
-          ) : buildTimeKeyPresent ? (
-            <Badge variant="outline" className="border-emerald-500/40 text-[0.5rem] text-emerald-300">
-              Build key active
-            </Badge>
-          ) : (
-            <Badge variant="outline" className="text-[0.5rem] text-muted-foreground">
-              Not configured
-            </Badge>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Input
-            type="password"
-            placeholder={
-              buildTimeKeyPresent
-                ? "Optional override key (leave blank to use bundled key)..."
-                : "Enter Faith Comes By Hearing / Bible Brain v4 key..."
-            }
-            value={bbInput}
-            onChange={(e) => setBbInput(e.target.value)}
-            className="flex-1 text-xs"
-          />
-          <Button size="sm" onClick={handleSaveBibleBrainKey}>
-            {bbSaved ? (
-              <>
-                <CheckIcon className="size-3" />
-                Saved
-              </>
+      {/* Built-in Baked Audio Bible Key (Masked Dots + Allow Key Consent) */}
+      <div className="flex flex-col gap-3 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Audio Bible Access (Faith Comes By Hearing / Bible Brain)
+            </label>
+            {bibleBrainApiKey ? (
+              <Badge variant="outline" className="border-sky-500/40 text-[0.55rem] text-sky-300">
+                Custom override active
+              </Badge>
+            ) : allowBundledAudioKey && buildTimeKeyPresent ? (
+              <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-[0.55rem] text-emerald-300">
+                Allowed &amp; Active
+              </Badge>
+            ) : buildTimeKeyPresent ? (
+              <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-[0.55rem] text-amber-300">
+                Ready — Click Allow Key
+              </Badge>
             ) : (
-              "Save"
+              <Badge variant="outline" className="text-[0.55rem] text-muted-foreground">
+                Not configured
+              </Badge>
             )}
-          </Button>
+          </div>
+          <Badge variant="outline" className="gap-1 border-sky-500/35 text-[0.55rem] text-sky-300">
+            <WifiIcon className="size-2.5" />
+            Internet Required
+          </Badge>
         </div>
-        <p className="text-[0.625rem] text-muted-foreground">
-          Used only when optional Audio Mode is turned ON. Reads <code className="rounded bg-muted px-1">BIBLE_BRAIN_API_KEY</code> at build time, with this field as an optional local override.
-        </p>
+
+        {buildTimeKeyPresent && (
+          <div className="flex flex-col gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-foreground">
+                Built-in Lifestone Audio Bible Key
+              </span>
+              <span className="text-[0.625rem] text-muted-foreground">
+                Protected (Hidden)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="password"
+                readOnly
+                aria-label="Masked built-in Audio Bible API key"
+                value="••••••••••••••••••••••••••••••••"
+                className="flex-1 cursor-default select-none font-mono text-xs tracking-widest text-muted-foreground"
+              />
+              {allowBundledAudioKey ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleRevokeBundledKey}
+                  className="gap-1.5 border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  <ShieldCheckIcon className="size-3.5" />
+                  Key Allowed · Disable
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleAllowBundledKey}
+                  className="gap-1.5 bg-sky-600 text-xs font-semibold text-white hover:bg-sky-500"
+                >
+                  <ShieldCheckIcon className="size-3.5" />
+                  Allow Key
+                </Button>
+              )}
+            </div>
+
+            <p className="text-[0.65rem] leading-relaxed text-amber-300/90">
+              <WifiIcon className="mr-1 inline size-3" />
+              <strong>Internet Reminder:</strong> Audio Mode requires an active
+              internet connection to stream Scripture audio and timings. Normal
+              Lifestone and downloaded World Mode packs stay 100% offline.
+            </p>
+          </div>
+        )}
+
+        {/* Optional Custom Override Key */}
+        <div className="flex flex-col gap-1.5 pt-1">
+          <label className="text-[0.68rem] font-medium text-muted-foreground">
+            Optional: Custom Bible Brain API Key Override
+          </label>
+          <div className="flex gap-2">
+            <Input
+              type="password"
+              placeholder={
+                buildTimeKeyPresent
+                  ? "Optional: leave blank to use built-in Lifestone key..."
+                  : "Enter Faith Comes By Hearing / Bible Brain v4 key..."
+              }
+              value={bbInput}
+              onChange={(e) => setBbInput(e.target.value)}
+              className="flex-1 text-xs"
+            />
+            <Button size="sm" variant="outline" onClick={handleSaveBibleBrainKey}>
+              {bbSaved ? (
+                <>
+                  <CheckIcon className="size-3" />
+                  Saved
+                </>
+              ) : (
+                "Save"
+              )}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -118,6 +118,7 @@ pub fn run() {
             commands::detection::reading_mode_status,
             commands::detection::stop_reading_mode,
             commands::audio::get_audio_devices,
+            commands::audio::get_audio_output_devices,
             commands::stt::start_transcription,
             commands::stt::stop_transcription,
             commands::broadcast::list_monitors,
@@ -190,6 +191,7 @@ pub fn run() {
                     }
                     None
                 })
+                .or_else(|| commands::updater::resolve_vaulted_bible_db(app.handle()))
                 .or_else(state::find_bible_db_fallback);
 
             if let Some(path) = db_path {
@@ -220,16 +222,18 @@ pub fn run() {
                 }
             }
 
-            // Asynchronously preserve bundled AI models into the persistent AI Model Vault
-            // so future ~30 MB Smart In-App Updates don't need to re-download 300+ MB of AI weights.
+            // Asynchronously preserve bundled Bible DB (Lite & Standard) + AI models (Standard)
+            // into persistent vaults so future Smart In-App Updates stay ~16–26 MB.
             {
                 let vault_handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    let (ready, saved_bytes) = commands::updater::sync_ai_models_to_vault(&vault_handle);
-                    if ready && saved_bytes > 0 {
+                    let (bible_ok, bible_bytes) = commands::updater::sync_bible_db_to_vault(&vault_handle);
+                    let (ai_ok, ai_bytes) = commands::updater::sync_ai_models_to_vault(&vault_handle);
+                    if bible_ok || ai_ok {
                         log::info!(
-                            "[UPDATER] AI Model Vault synchronized ({:.1} MB preserved for lightweight Smart Updates)",
-                            saved_bytes as f64 / 1_048_576.0
+                            "[UPDATER] Smart Update Vault ready (Bible DB: {:.1} MB, AI models: {:.1} MB)",
+                            bible_bytes as f64 / 1_048_576.0,
+                            ai_bytes as f64 / 1_048_576.0
                         );
                     }
                 });

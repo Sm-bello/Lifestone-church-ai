@@ -129,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_0_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_1_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -137,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_0_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_1_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -162,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🎬 v1.3.0 Update: Motion Video Themes, World & Audio Mode!", {
+        toast("🔑 v1.3.1 Update: Audio Bible, HDMI Audio & Dual Smart Updates!", {
           description:
-            "Design looping dimmed video themes behind Scripture overlays, explore 438 offline World Bibles & Audio Mode, and enjoy ~30 MB Smart In-App Updates!",
+            "Enable the baked-in Audio Bible key with one click, sync verses live on HDMI/NDI, route audio over HDMI, and upgrade with ~18–22 MB Smart Deltas!",
           action: {
             label: "What's New",
             onClick: () => {

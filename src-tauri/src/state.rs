@@ -280,8 +280,14 @@ pub fn find_bible_db_fallback() -> Option<std::path::PathBuf> {
         }
     }
 
-    // 2. User Local AppData
+    // 2. User Local AppData (vaulted Bible DB from Smart Updates + bundled paths)
     if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
+        let vault_db = std::path::PathBuf::from(&local_appdata)
+            .join("com.lifestone.church")
+            .join("bible_vault")
+            .join("lifestone.db");
+        candidates.push(vault_db);
+
         let p = std::path::PathBuf::from(local_appdata).join("Lifestone");
         candidates.push(p.join("_up_").join("data").join("lifestone.db"));
         candidates.push(p.join("data").join("lifestone.db"));

@@ -13,10 +13,12 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 const AI_VAULT_DIR_NAME: &str = "ai_models_vault";
+const BIBLE_VAULT_DIR_NAME: &str = "bible_vault";
 const SMART_UPDATES_DIR_NAME: &str = "smart_updates";
 const EVENT_UPDATER_PROGRESS: &str = "updater:download-progress";
 const CHUNK_EMIT_INTERVAL_BYTES: u64 = 128 * 1024;
 const MIN_VALID_INSTALLER_BYTES: u64 = 5 * 1024 * 1024; // 5 MB minimum sanity check
+const MIN_VALID_BIBLE_DB_BYTES: u64 = 10 * 1024 * 1024; // 10 MB sanity check for lifestone.db
 
 const ALLOWED_UPDATE_URL_PREFIXES: &[&str] = &[
     "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/",
@@ -40,6 +42,8 @@ pub struct BuildEditionDto {
     pub platform: &'static str,
     pub ai_vault_ready: bool,
     pub ai_vault_saved_bytes: u64,
+    pub bible_vault_ready: bool,
+    pub bible_vault_saved_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,8 +72,29 @@ pub fn ai_vault_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(persistent_local_root(app)?.join(AI_VAULT_DIR_NAME))
 }
 
+pub fn bible_vault_db_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(persistent_local_root(app)?
+        .join(BIBLE_VAULT_DIR_NAME)
+        .join("lifestone.db"))
+}
+
 pub fn smart_updates_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(persistent_local_root(app)?.join(SMART_UPDATES_DIR_NAME))
+}
+
+/// Resolve the vaulted `lifestone.db` preserved outside `$INSTDIR` so ~16–24 MB
+/// Smart-Update packages (both Lite & Standard) never need to re-download the 106 MB Bible DB.
+pub fn resolve_vaulted_bible_db(app: &AppHandle) -> Option<PathBuf> {
+    let candidate = bible_vault_db_path(app).ok()?;
+    if candidate.is_file()
+        && fs::metadata(&candidate)
+            .map(|m| m.len() >= MIN_VALID_BIBLE_DB_BYTES)
+            .unwrap_or(false)
+    {
+        Some(candidate)
+    } else {
+        None
+    }
 }
 
 /// Resolve a vaulted Whisper model (`ggml-base.bin` or `ggml-tiny.bin`) if preserved in the AI Model Vault.
@@ -113,6 +138,32 @@ fn find_existing_bundled_whisper(app: &AppHandle, filename: &str) -> Option<Path
         .into_iter()
         .flatten()
         .find(|p| p.is_file() && fs::metadata(p).map(|m| m.len() > 1_000_000).unwrap_or(false))
+}
+
+fn find_existing_bundled_bible_db(app: &AppHandle) -> Option<PathBuf> {
+    let dev_base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let res_dir = app.path().resource_dir().ok();
+
+    let candidates = [
+        res_dir.as_ref().map(|p| p.join("_up_").join("data").join("lifestone.db")),
+        res_dir.as_ref().map(|p| p.join("data").join("lifestone.db")),
+        res_dir.as_ref().map(|p| p.join("lifestone.db")),
+        exe_dir.as_ref().map(|p| p.join("_up_").join("data").join("lifestone.db")),
+        exe_dir.as_ref().map(|p| p.join("data").join("lifestone.db")),
+        exe_dir.as_ref().map(|p| p.join("resources").join("_up_").join("data").join("lifestone.db")),
+        exe_dir.as_ref().map(|p| p.join("resources").join("data").join("lifestone.db")),
+        exe_dir.as_ref().map(|p| p.join("resources").join("lifestone.db")),
+        exe_dir.as_ref().map(|p| p.join("lifestone.db")),
+        Some(dev_base.join("data").join("lifestone.db")),
+    ];
+
+    candidates.into_iter().flatten().find(|p| {
+        p.is_file()
+            && fs::metadata(p)
+                .map(|m| m.len() >= MIN_VALID_BIBLE_DB_BYTES)
+                .unwrap_or(false)
+    })
 }
 
 fn find_existing_bundled_onnx(app: &AppHandle) -> Option<PathBuf> {
@@ -165,9 +216,42 @@ fn vault_single_file(src: &Path, dest: &Path) -> Result<u64, String> {
     Ok(src_len)
 }
 
-/// Synchronize bundled AI models into the persistent AI Model Vault outside `$INSTDIR`
-/// so future ~30 MB Smart Updates never need to re-download 300+ MB of AI weights.
+/// Preserve `lifestone.db` in the persistent Bible Vault outside `$INSTDIR`
+/// so both Lite and Standard Smart Updates reuse the 106.5 MB Bible database without re-downloading it.
+pub fn sync_bible_db_to_vault(app: &AppHandle) -> (bool, u64) {
+    let Ok(vault_dest) = bible_vault_db_path(app) else {
+        return (false, 0);
+    };
+
+    if let Some(src) = find_existing_bundled_bible_db(app) {
+        if let Ok(bytes) = vault_single_file(&src, &vault_dest) {
+            return (bytes >= MIN_VALID_BIBLE_DB_BYTES, bytes);
+        }
+    }
+
+    if let Ok(meta) = fs::metadata(&vault_dest) {
+        if meta.is_file() && meta.len() >= MIN_VALID_BIBLE_DB_BYTES {
+            return (true, meta.len());
+        }
+    }
+
+    (false, 0)
+}
+
+fn inspect_bible_vault_status(app: &AppHandle) -> (bool, u64) {
+    if let Some(p) = resolve_vaulted_bible_db(app).or_else(|| find_existing_bundled_bible_db(app)) {
+        if let Ok(m) = fs::metadata(p) {
+            return (m.len() >= MIN_VALID_BIBLE_DB_BYTES, m.len());
+        }
+    }
+    (false, 0)
+}
+
+/// Synchronize bundled AI models and `lifestone.db` into persistent vaults outside `$INSTDIR`
+/// so future Smart In-App Updates stay ~16–26 MB across both Lite and Standard editions.
 pub fn sync_ai_models_to_vault(app: &AppHandle) -> (bool, u64) {
+    let (_, _) = sync_bible_db_to_vault(app);
+
     if !cfg!(feature = "whisper") {
         // Lite edition does not use heavy local AI weights
         return (true, 0);
@@ -242,6 +326,7 @@ fn inspect_vault_status(app: &AppHandle) -> (bool, u64) {
 #[tauri::command]
 pub fn get_build_edition(app: AppHandle) -> BuildEditionDto {
     let (ai_vault_ready, ai_vault_saved_bytes) = inspect_vault_status(&app);
+    let (bible_vault_ready, bible_vault_saved_bytes) = inspect_bible_vault_status(&app);
     let platform = if cfg!(target_os = "windows") {
         "windows"
     } else if cfg!(target_os = "macos") {
@@ -262,6 +347,8 @@ pub fn get_build_edition(app: AppHandle) -> BuildEditionDto {
         platform,
         ai_vault_ready,
         ai_vault_saved_bytes,
+        bible_vault_ready,
+        bible_vault_saved_bytes,
     }
 }
 
@@ -608,15 +695,21 @@ pub fn apply_smart_update(app: AppHandle, installer_path: String) -> Result<(), 
 
     verify_downloaded_installer(&canon_target, None)?;
 
-    // Ensure local AI models are safely vaulted before NSIS touches $INSTDIR
+    // Ensure local Bible DB (both editions) and AI models (Standard only) are safely vaulted before NSIS touches $INSTDIR
+    let is_delta_pkg = canon_target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_ascii_lowercase().contains("smart-update"))
+        .unwrap_or(false);
+
+    let (bible_ok, _) = sync_bible_db_to_vault(&app);
+    if is_delta_pkg && !bible_ok {
+        return Err("Offline Bible database could not be vaulted; please use the full installer instead.".to_string());
+    }
+
     if cfg!(feature = "whisper") {
-        let (vault_ok, _) = sync_ai_models_to_vault(&app);
-        let is_delta_pkg = canon_target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|s| s.to_ascii_lowercase().contains("smart-update"))
-            .unwrap_or(false);
-        if is_delta_pkg && !vault_ok {
+        let (ai_ok, _) = sync_ai_models_to_vault(&app);
+        if is_delta_pkg && !ai_ok {
             return Err("Local AI models could not be vaulted; please use the full Standard installer instead.".to_string());
         }
     }

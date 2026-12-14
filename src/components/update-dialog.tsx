@@ -138,9 +138,11 @@ export function UpdateDialog() {
                     <ZapIcon className="size-3.5 text-emerald-400" />
                     <span className="text-xs font-semibold text-foreground">
                       {smartPlan.kind === "smart-delta"
-                        ? "Smart Delta Package (Keeps Local AI Models)"
+                        ? editionInfo.edition === "lite"
+                          ? "Lite Smart Delta Update (Keeps Local Bibles)"
+                          : "Smart Delta Package (Keeps AI & Bible Data)"
                         : smartPlan.kind === "lite"
-                          ? "Lifestone Lite Compact Update"
+                          ? "Lifestone Lite Full Update"
                           : "Verified In-App Installer"}
                     </span>
                   </div>
@@ -168,7 +170,9 @@ export function UpdateDialog() {
                       of internet data to download{" "}
                       <strong>v{latestRelease.version}</strong> in the background?
                       {smartPlan.kind === "smart-delta" &&
-                        " Your existing 290+ MB local AI engine stays on your PC so you don't re-download 317 MB."}
+                        (editionInfo.edition === "lite"
+                          ? " Your existing offline Bible library stays vaulted on your PC so you don't re-download the full Lite setup."
+                          : " Your existing AI models & Bible library stay vaulted on your PC so you don't re-download 317+ MB.")}
                     </p>
                     <Button
                       size="sm"
@@ -316,42 +320,40 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.0 */}
+            {/* Feature Spotlight Card for v1.3.1 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.0 • Motion Themes, World &amp; Audio
+                  What&apos;s New in v1.3.1 • Audio Bible, HDMI Audio &amp; Dual Smart Updates
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Motion Video Backgrounds, 438 Regional Bibles, Audio Mode &amp; Smart
-                Updates
+                One-Click Audio Bible, Live Display Override, HDMI Sound &amp; Light Smart Updates
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
-                  <span className="text-amber-400">🎬</span>
+                  <span className="text-amber-400">🔑</span>
                   <span>
-                    <strong>Motion Video Theme Backgrounds:</strong> Add looping,
-                    full-frame uncropped worship videos in Theme Designer, gently
-                    dimmed so live Scriptures shine cleanly on top.
+                    <strong>Audio Bible Consent Gate:</strong> Baked-in API access
+                    with strict masked dots — click <strong>Allow Key</strong> in
+                    Settings (with Internet reminder) to stream Scriptures aloud.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-emerald-400">🌍</span>
+                  <span className="text-emerald-400">📺</span>
                   <span>
-                    <strong>World Mode &amp; Audio Mode:</strong> Access 438
-                    cleared offline regional Bible packs plus synchronized chapter
-                    audio narration with auto-advancing verses.
+                    <strong>HDMI Audio &amp; Live Screen Override:</strong> Route
+                    Scripture narration directly through your HDMI cable &amp; sync
+                    verses across Projector/NDI automatically as chapters play.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-cyan-400">⚡</span>
                   <span>
-                    <strong>Smart ~30 MB Updates &amp; Lite Full Parity:</strong>{" "}
-                    Upgrade inside the app with explicit MB data consent (keeping
-                    existing AI models), and run every feature smoothly on
-                    low-spec Lite laptops.
+                    <strong>Dual-Edition Smart Delta Updates:</strong> Both
+                    Standard GPU (~22 MB) &amp; Lite (~18 MB) keep your local AI
+                    &amp; Bible database vaulted for tiny in-app upgrades.
                   </span>
                 </li>
               </ul>

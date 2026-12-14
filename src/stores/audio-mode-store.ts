@@ -25,6 +25,7 @@ interface PersistedAudioPrefs {
   hasAcknowledgedDataWarning: boolean
   volume: number
   playbackRate: number
+  overrideLiveScreen: boolean
 }
 
 async function loadAudioPrefs(): Promise<PersistedAudioPrefs | null> {
@@ -39,6 +40,7 @@ async function loadAudioPrefs(): Promise<PersistedAudioPrefs | null> {
         typeof raw.playbackRate === "number" && raw.playbackRate >= 0.5 && raw.playbackRate <= 2
           ? raw.playbackRate
           : 1,
+      overrideLiveScreen: raw.overrideLiveScreen !== false,
     }
   } catch {
     return null
@@ -58,9 +60,13 @@ async function saveAudioPrefs(prefs: PersistedAudioPrefs): Promise<void> {
 function createDefaultProvider(): AudioScriptureProvider {
   return new BibleBrainProvider({
     getApiKey: () => {
-      const override = useSettingsStore.getState().bibleBrainApiKey?.trim()
+      const settings = useSettingsStore.getState()
+      const override = settings.bibleBrainApiKey?.trim()
       if (override) return override
-      return resolveBuildTimeBibleBrainKey()
+      if (settings.allowBundledAudioKey) {
+        return resolveBuildTimeBibleBrainKey()
+      }
+      return ""
     },
   })
 }
@@ -84,6 +90,8 @@ export interface AudioModeState {
   isConsoleOpen: boolean
   hasAcknowledgedDataWarning: boolean
   pendingPlayConfirmation: boolean
+  overrideLiveScreen: boolean
+  returnToAudioAfterKeyAllow: boolean
 
   // Catalog & selection
   isLoadingLanguages: boolean
@@ -117,7 +125,10 @@ export interface AudioModeState {
 
   // Actions
   isProviderConfigured: () => boolean
+  hasBundledKeyPendingConsent: () => boolean
   setConsoleOpen: (open: boolean) => void
+  setReturnToAudioAfterKeyAllow: (flag: boolean) => void
+  setOverrideLiveScreen: (override: boolean) => void
   setLanguageSearch: (q: string) => void
   toggleAudioMode: (force?: boolean) => Promise<void>
   loadLanguages: () => Promise<void>
@@ -147,11 +158,23 @@ export interface AudioModeState {
   deriveCurrentVerseRenderData: () => VerseRenderData | null
 }
 
-function syncAudioVerseToBroadcastIfActive(): void {
+function syncAudioVerseToBroadcastIfActive(forceOverrideLive = false): void {
   const state = useAudioModeStore.getState()
   if (!state.enabled) return
   const broadcast = useBroadcastStore.getState()
-  if (broadcast.isLive) {
+  const shouldOverride =
+    state.overrideLiveScreen && (state.isPlaying || forceOverrideLive)
+
+  if (shouldOverride) {
+    if (broadcast.currentMedia) {
+      broadcast.setCurrentMedia(null)
+    }
+    if (!broadcast.isLive) {
+      broadcast.setLive(true)
+    }
+  }
+
+  if (broadcast.isLive || shouldOverride) {
     const verseData = state.deriveCurrentVerseRenderData()
     if (verseData) {
       broadcast.setLiveVerse(verseData)
@@ -164,6 +187,8 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
   isConsoleOpen: false,
   hasAcknowledgedDataWarning: false,
   pendingPlayConfirmation: false,
+  overrideLiveScreen: true,
+  returnToAudioAfterKeyAllow: false,
 
   isLoadingLanguages: false,
   languages: [],
@@ -194,7 +219,33 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
 
   isProviderConfigured: () => activeProvider.isConfigured(),
 
+  hasBundledKeyPendingConsent: () => {
+    const settings = useSettingsStore.getState()
+    return (
+      !settings.bibleBrainApiKey?.trim() &&
+      !settings.allowBundledAudioKey &&
+      Boolean(resolveBuildTimeBibleBrainKey())
+    )
+  },
+
   setConsoleOpen: (isConsoleOpen) => set({ isConsoleOpen }),
+
+  setReturnToAudioAfterKeyAllow: (returnToAudioAfterKeyAllow) =>
+    set({ returnToAudioAfterKeyAllow }),
+
+  setOverrideLiveScreen: (overrideLiveScreen) => {
+    set({ overrideLiveScreen })
+    const s = get()
+    void saveAudioPrefs({
+      hasAcknowledgedDataWarning: s.hasAcknowledgedDataWarning,
+      volume: s.volume,
+      playbackRate: s.playbackRate,
+      overrideLiveScreen,
+    })
+    if (overrideLiveScreen && s.enabled && s.isPlaying) {
+      syncAudioVerseToBroadcastIfActive(true)
+    }
+  },
 
   setLanguageSearch: (languageSearch) => set({ languageSearch }),
 
@@ -287,6 +338,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
             hasAcknowledgedDataWarning: prefs.hasAcknowledgedDataWarning,
             volume: prefs.volume,
             playbackRate: prefs.playbackRate,
+            overrideLiveScreen: prefs.overrideLiveScreen,
           }
         : {}),
     })
@@ -402,7 +454,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       if (rendered) {
         set({ lastProjectedVerse: rendered })
       }
-      syncAudioVerseToBroadcastIfActive()
+      syncAudioVerseToBroadcastIfActive(Boolean(shouldAutoPlay && bundle.audioUrl))
     } catch (err) {
       // Network drop mid-service fallback: keep current text on screen, stop audio quietly
       get().handleNetworkDrop(err instanceof Error ? err.message : String(err))
@@ -422,7 +474,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       return
     }
     set({ isPlaying: true, pendingPlayConfirmation: false, isOfflineDrop: false })
-    syncAudioVerseToBroadcastIfActive()
+    syncAudioVerseToBroadcastIfActive(true)
   },
 
   confirmDataWarningAndPlay: async () => {
@@ -437,8 +489,9 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       hasAcknowledgedDataWarning: true,
       volume: s.volume,
       playbackRate: s.playbackRate,
+      overrideLiveScreen: s.overrideLiveScreen,
     })
-    syncAudioVerseToBroadcastIfActive()
+    syncAudioVerseToBroadcastIfActive(Boolean(s.chapterBundle?.audioUrl))
   },
 
   cancelPlayConfirmation: () => set({ pendingPlayConfirmation: false, isPlaying: false }),
@@ -453,6 +506,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       hasAcknowledgedDataWarning: s.hasAcknowledgedDataWarning,
       volume: clamped,
       playbackRate: s.playbackRate,
+      overrideLiveScreen: s.overrideLiveScreen,
     })
   },
 
@@ -464,6 +518,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       hasAcknowledgedDataWarning: s.hasAcknowledgedDataWarning,
       volume: s.volume,
       playbackRate: clamped,
+      overrideLiveScreen: s.overrideLiveScreen,
     })
   },
 
@@ -489,7 +544,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
         if (rendered) {
           set({ lastProjectedVerse: rendered })
         }
-        syncAudioVerseToBroadcastIfActive()
+        syncAudioVerseToBroadcastIfActive(Boolean(s.isPlaying && s.chapterBundle.audioUrl))
         return
       }
     }

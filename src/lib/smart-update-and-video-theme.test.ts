@@ -10,39 +10,66 @@ import type { BuildEditionInfo } from "@/hooks/use-build-edition"
 
 const SAMPLE_ASSETS: ReleaseAsset[] = [
   {
-    name: "Lifestone_1.3.0_x64-setup.exe",
+    name: "Lifestone_1.3.1_x64-setup.exe",
     browser_download_url:
-      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_x64-setup.exe",
+      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.1/Lifestone_1.3.1_x64-setup.exe",
     size: 332_398_592, // ~317.0 MB
   },
   {
-    name: "Lifestone.Lite_1.3.0_x64-setup.exe",
+    name: "Lifestone.Lite_1.3.1_x64-setup.exe",
     browser_download_url:
-      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone.Lite_1.3.0_x64-setup.exe",
-    size: 32_505_856, // ~31.0 MB
+      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.1/Lifestone.Lite_1.3.1_x64-setup.exe",
+    size: 49_283_072, // ~47.0 MB
   },
   {
-    name: "Lifestone_1.3.0_x64-smart-update.exe",
+    name: "Lifestone.Lite_1.3.1_x64-smart-update.exe",
     browser_download_url:
-      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_x64-smart-update.exe",
-    size: 32_925_286, // ~31.4 MB
+      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.1/Lifestone.Lite_1.3.1_x64-smart-update.exe",
+    size: 18_874_368, // ~18.0 MB
   },
   {
-    name: "Lifestone_1.3.0_aarch64.dmg",
+    name: "Lifestone_1.3.1_x64-smart-update.exe",
     browser_download_url:
-      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_aarch64.dmg",
+      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.1/Lifestone_1.3.1_x64-smart-update.exe",
+    size: 23_068_672, // ~22.0 MB
+  },
+  {
+    name: "Lifestone_1.3.1_aarch64.dmg",
+    browser_download_url:
+      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.1/Lifestone_1.3.1_aarch64.dmg",
     size: 318_000_000,
   },
   {
-    name: "Lifestone_1.3.0_amd64.deb",
+    name: "Lifestone_1.3.1_amd64.deb",
     browser_download_url:
-      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/Lifestone_1.3.0_amd64.deb",
+      "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.1/Lifestone_1.3.1_amd64.deb",
     size: 315_000_000,
   },
 ]
 
 describe("Smart In-App Delta Updater asset selection & MB data permission", () => {
-  it("picks the ~31 MB Smart Delta package on Standard Windows when AI models are vaulted", () => {
+  it("picks the ~22 MB Standard Smart Delta package on Windows only when BOTH AI and Bible vaults are ready", () => {
+    const edition: BuildEditionInfo = {
+      edition: "standard",
+      hasLocalWhisper: true,
+      hasLocalOnnx: true,
+      appVersion: "1.3.1",
+      platform: "windows",
+      aiVaultReady: true,
+      aiVaultSavedBytes: 307_000_000,
+      bibleVaultReady: true,
+      bibleVaultSavedBytes: 111_693_824,
+    }
+
+    const plan = selectSmartUpdateAsset(SAMPLE_ASSETS, edition)
+    expect(plan).not.toBeNull()
+    expect(plan?.kind).toBe("smart-delta")
+    expect(plan?.asset.name).toBe("Lifestone_1.3.1_x64-smart-update.exe")
+    expect(formatMegabytes(plan!.asset.size)).toBe("22.0 MB")
+    expect(plan!.savedBytes).toBe(332_398_592 - 23_068_672)
+  })
+
+  it("falls back to full Standard installer (never Lite or smart-update) when either AI or Bible vault is not ready", () => {
     const edition: BuildEditionInfo = {
       edition: "standard",
       hasLocalWhisper: true,
@@ -51,50 +78,54 @@ describe("Smart In-App Delta Updater asset selection & MB data permission", () =
       platform: "windows",
       aiVaultReady: true,
       aiVaultSavedBytes: 307_000_000,
-    }
-
-    const plan = selectSmartUpdateAsset(SAMPLE_ASSETS, edition)
-    expect(plan).not.toBeNull()
-    expect(plan?.kind).toBe("smart-delta")
-    expect(plan?.asset.name).toBe("Lifestone_1.3.0_x64-smart-update.exe")
-    expect(formatMegabytes(plan!.asset.size)).toBe("31.4 MB")
-    expect(plan!.savedBytes).toBe(332_398_592 - 32_925_286)
-    expect(formatMegabytes(plan!.savedBytes)).toBe("286 MB")
-  })
-
-  it("falls back to full Standard installer (never Lite or smart-update) when AI vault is not ready", () => {
-    const edition: BuildEditionInfo = {
-      edition: "standard",
-      hasLocalWhisper: true,
-      hasLocalOnnx: true,
-      appVersion: "1.2.0",
-      platform: "windows",
-      aiVaultReady: false,
-      aiVaultSavedBytes: 0,
+      bibleVaultReady: false,
+      bibleVaultSavedBytes: 0,
     }
 
     const plan = selectSmartUpdateAsset(SAMPLE_ASSETS, edition)
     expect(plan).not.toBeNull()
     expect(plan?.kind).toBe("full")
-    expect(plan?.asset.name).toBe("Lifestone_1.3.0_x64-setup.exe")
+    expect(plan?.asset.name).toBe("Lifestone_1.3.1_x64-setup.exe")
   })
 
-  it("picks the compact Lifestone Lite installer when running Lite edition on low-spec PCs", () => {
+  it("picks the ~18 MB Lite Smart Delta package on Lite Windows when Bible vault is ready (never crosses to Standard)", () => {
+    const edition: BuildEditionInfo = {
+      edition: "lite",
+      hasLocalWhisper: false,
+      hasLocalOnnx: false,
+      appVersion: "1.3.1",
+      platform: "windows",
+      aiVaultReady: false,
+      aiVaultSavedBytes: 0,
+      bibleVaultReady: true,
+      bibleVaultSavedBytes: 111_693_824,
+    }
+
+    const plan = selectSmartUpdateAsset(SAMPLE_ASSETS, edition)
+    expect(plan).not.toBeNull()
+    expect(plan?.kind).toBe("smart-delta")
+    expect(plan?.asset.name).toBe("Lifestone.Lite_1.3.1_x64-smart-update.exe")
+    expect(formatMegabytes(plan!.asset.size)).toBe("18.0 MB")
+  })
+
+  it("falls back strictly to full Lifestone Lite installer when Bible vault is not ready (never crosses to Standard)", () => {
     const edition: BuildEditionInfo = {
       edition: "lite",
       hasLocalWhisper: false,
       hasLocalOnnx: false,
       appVersion: "1.3.0",
       platform: "windows",
-      aiVaultReady: true,
+      aiVaultReady: false,
       aiVaultSavedBytes: 0,
+      bibleVaultReady: false,
+      bibleVaultSavedBytes: 0,
     }
 
     const plan = selectSmartUpdateAsset(SAMPLE_ASSETS, edition)
     expect(plan).not.toBeNull()
     expect(plan?.kind).toBe("lite")
-    expect(plan?.asset.name).toBe("Lifestone.Lite_1.3.0_x64-setup.exe")
-    expect(formatMegabytes(plan!.asset.size)).toBe("31.0 MB")
+    expect(plan?.asset.name).toBe("Lifestone.Lite_1.3.1_x64-setup.exe")
+    expect(formatMegabytes(plan!.asset.size)).toBe("47.0 MB")
   })
 
   it("picks macOS .dmg and Linux .deb appropriately", () => {
@@ -102,23 +133,25 @@ describe("Smart In-App Delta Updater asset selection & MB data permission", () =
       edition: "standard",
       hasLocalWhisper: true,
       hasLocalOnnx: true,
-      appVersion: "1.3.0",
+      appVersion: "1.3.1",
       platform: "macos",
       aiVaultReady: true,
       aiVaultSavedBytes: 0,
+      bibleVaultReady: true,
     })
-    expect(macPlan?.asset.name).toBe("Lifestone_1.3.0_aarch64.dmg")
+    expect(macPlan?.asset.name).toBe("Lifestone_1.3.1_aarch64.dmg")
 
     const linuxPlan = selectSmartUpdateAsset(SAMPLE_ASSETS, {
       edition: "standard",
       hasLocalWhisper: true,
       hasLocalOnnx: true,
-      appVersion: "1.3.0",
+      appVersion: "1.3.1",
       platform: "linux",
       aiVaultReady: true,
       aiVaultSavedBytes: 0,
+      bibleVaultReady: true,
     })
-    expect(linuxPlan?.asset.name).toBe("Lifestone_1.3.0_amd64.deb")
+    expect(linuxPlan?.asset.name).toBe("Lifestone_1.3.1_amd64.deb")
   })
 })
 

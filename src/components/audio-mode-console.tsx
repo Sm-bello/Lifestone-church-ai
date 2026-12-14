@@ -19,7 +19,10 @@ import {
   TvIcon,
   Loader2Icon,
   PowerOffIcon,
+  WifiIcon,
+  MonitorSpeakerIcon,
 } from "lucide-react"
+import { toast } from "sonner"
 import {
   Dialog,
   DialogContent,
@@ -32,6 +35,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Slider } from "@/components/ui/slider"
+import { Switch } from "@/components/ui/switch"
 import {
   Select,
   SelectContent,
@@ -41,6 +45,8 @@ import {
 } from "@/components/ui/select"
 import { useAudioModeStore } from "@/stores/audio-mode-store"
 import { useBroadcastStore } from "@/stores/broadcast-store"
+import { useSettingsStore } from "@/stores/settings-store"
+import { useAudioOutputs } from "@/hooks/use-audio-outputs"
 import { openSettings } from "@/lib/settings-dialog"
 import { formatBytesCompact } from "@/data/world-regions"
 import { resolveScriptTypography } from "@/lib/scripture-typography"
@@ -67,8 +73,25 @@ export function AudioModeHeaderControl() {
   const playbackRate = useAudioModeStore((s) => s.playbackRate)
   const seekRequestSec = useAudioModeStore((s) => s.seekRequestSec)
   const isOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
+  const audioOutputDeviceId = useSettingsStore((s) => s.audioOutputDeviceId)
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  // Route audio playback through user's selected speakers / HDMI output cable via Web Audio setSinkId
+  useEffect(() => {
+    const el = audioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null
+    if (!el || typeof el.setSinkId !== "function") return
+    const targetSink = audioOutputDeviceId || "default"
+    el.setSinkId(targetSink).catch((err) => {
+      console.warn("[audio-mode] setSinkId failed for sink:", targetSink, err)
+      if (targetSink !== "default") {
+        useSettingsStore.getState().setAudioOutputDeviceId(null)
+        toast.warning("HDMI / selected audio device unavailable", {
+          description: "Audio output returned to System Default.",
+        })
+      }
+    })
+  }, [audioOutputDeviceId, chapterBundle?.audioUrl])
 
   // Sync volume & playback rate
   useEffect(() => {
@@ -254,8 +277,11 @@ export function AudioModeConsole() {
   const playbackRate = useAudioModeStore((s) => s.playbackRate)
   const volume = useAudioModeStore((s) => s.volume)
   const pendingPlayConfirmation = useAudioModeStore((s) => s.pendingPlayConfirmation)
+  const overrideLiveScreen = useAudioModeStore((s) => s.overrideLiveScreen)
   const isOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
   const errorMessage = useAudioModeStore((s) => s.errorMessage)
+  const audioOutputDeviceId = useSettingsStore((s) => s.audioOutputDeviceId)
+  const audioOutputs = useAudioOutputs()
 
   const filteredLanguages = useMemo(() => {
     const q = languageSearch.trim().toLowerCase()
@@ -306,35 +332,48 @@ export function AudioModeConsole() {
               </div>
             </div>
 
-            {enabled && (
-              <Button
-                size="sm"
+            <div className="flex items-center gap-2">
+              <Badge
                 variant="outline"
-                className="h-7 gap-1.5 text-xs"
-                onClick={() => void useAudioModeStore.getState().toggleAudioMode(false)}
+                className="gap-1 border-sky-500/40 bg-sky-500/10 text-[0.65rem] text-sky-300"
               >
-                <PowerOffIcon className="size-3" />
-                Turn Off Audio Mode
-              </Button>
-            )}
+                <WifiIcon className="size-3" />
+                Requires Internet
+              </Badge>
+              {enabled && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 text-xs"
+                  onClick={() => void useAudioModeStore.getState().toggleAudioMode(false)}
+                >
+                  <PowerOffIcon className="size-3" />
+                  Turn Off Audio Mode
+                </Button>
+              )}
+            </div>
           </div>
         </DialogHeader>
 
-        {/* Clear No-Key State (Requirement 10) */}
+        {/* Clear No-Key / Allow Key Consent State */}
         {!isConfigured ? (
           <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs">
             <div className="flex items-start gap-3">
               <KeyIcon className="mt-0.5 size-5 shrink-0 text-amber-400" />
               <div className="space-y-1.5">
                 <p className="text-sm font-semibold text-foreground">
-                  Audio Mode is not configured yet
+                  Configure Audio Bible API Key to Enable Streaming
                 </p>
                 <p className="leading-relaxed text-muted-foreground">
-                  No <code className="rounded bg-muted px-1 py-0.5">BIBLE_BRAIN_API_KEY</code> was supplied at build time or in Settings. Default Lifestone and offline World Mode continue working 100% normally without any key.
+                  Lifestone includes a built-in Faith Comes By Hearing / Bible Brain key ready for one-click approval under{" "}
+                  <strong>Settings → API Keys → Allow Key</strong> (hidden for security).
                 </p>
-                <p className="text-[0.68rem] text-muted-foreground">
-                  To enable Faith Comes By Hearing / Bible Brain streaming, add your key in <strong>Settings → API Keys</strong> or set <code className="rounded bg-muted px-1 py-0.5">BIBLE_BRAIN_API_KEY</code> in GitHub Actions secrets.
-                </p>
+                <div className="flex items-center gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[0.7rem] text-sky-200">
+                  <WifiIcon className="size-4 shrink-0 text-sky-400" />
+                  <span>
+                    <strong>Internet Reminder:</strong> Audio Mode requires an active internet connection. Normal Lifestone and downloaded World Mode packs stay 100% offline.
+                  </span>
+                </div>
               </div>
             </div>
             <div className="flex justify-end gap-2">
@@ -348,14 +387,15 @@ export function AudioModeConsole() {
               </Button>
               <Button
                 size="sm"
-                className="h-7 gap-1.5 text-xs"
+                className="h-7 gap-1.5 bg-sky-600 text-xs font-semibold text-white hover:bg-sky-500"
                 onClick={() => {
+                  useAudioModeStore.getState().setReturnToAudioAfterKeyAllow(true)
                   useAudioModeStore.getState().setConsoleOpen(false)
                   openSettings("api-keys")
                 }}
               >
                 <KeyIcon className="size-3.5" />
-                Configure API Key in Settings
+                Configure API Key
               </Button>
             </div>
           </div>
@@ -627,21 +667,43 @@ export function AudioModeConsole() {
                     )}
                   </div>
 
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    className="h-7 gap-1 text-xs"
-                    onClick={() => {
-                      const verseData = useAudioModeStore.getState().deriveCurrentVerseRenderData()
-                      useBroadcastStore.getState().setLive(true)
-                      if (verseData) {
-                        useBroadcastStore.getState().setLiveVerse(verseData)
-                      }
-                    }}
-                  >
-                    <TvIcon className="size-3" />
-                    Send to Live &amp; NDI
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label
+                      className="flex cursor-pointer items-center gap-2 rounded-md border border-border/70 bg-muted/25 px-2.5 py-1 text-[0.68rem]"
+                      title="When ON, pressing Play or changing chapters automatically puts Audio Bible verses on the Live Display, HDMI Projector & NDI screen and advances with the voice"
+                    >
+                      <TvIcon className={cn("size-3.5", overrideLiveScreen ? "text-emerald-400" : "text-muted-foreground")} />
+                      <span className="font-medium text-foreground">
+                        Override Live Screen
+                      </span>
+                      <Switch
+                        checked={overrideLiveScreen}
+                        onCheckedChange={(checked) =>
+                          useAudioModeStore.getState().setOverrideLiveScreen(checked)
+                        }
+                        className="data-[state=checked]:bg-emerald-500"
+                      />
+                    </label>
+
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      className="h-7 gap-1 text-xs"
+                      onClick={() => {
+                        const verseData = useAudioModeStore.getState().deriveCurrentVerseRenderData()
+                        if (useBroadcastStore.getState().currentMedia) {
+                          useBroadcastStore.getState().setCurrentMedia(null)
+                        }
+                        useBroadcastStore.getState().setLive(true)
+                        if (verseData) {
+                          useBroadcastStore.getState().setLiveVerse(verseData)
+                        }
+                      }}
+                    >
+                      <TvIcon className="size-3" />
+                      Send to Live &amp; NDI
+                    </Button>
+                  </div>
                 </div>
 
                 {/* Transport Controls Bar */}
@@ -744,6 +806,69 @@ export function AudioModeConsole() {
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* HDMI / Speaker Audio Output Selector Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/15 px-2.5 py-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MonitorSpeakerIcon className={cn("size-3.5 shrink-0", audioOutputs.hasHdmiOutput ? "text-emerald-400" : "text-muted-foreground")} />
+                    <span className="text-[0.68rem] font-medium text-muted-foreground">
+                      Audio Output (HDMI / Speakers):
+                    </span>
+                    <Select
+                      value={audioOutputDeviceId ?? "__default__"}
+                      onValueChange={(v) =>
+                        useSettingsStore
+                          .getState()
+                          .setAudioOutputDeviceId(v === "__default__" ? null : v)
+                      }
+                    >
+                      <SelectTrigger className="h-6 w-56 text-[0.68rem]">
+                        <SelectValue placeholder="System default output" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__default__">System Default Speakers</SelectItem>
+                        {audioOutputs.browserOutputs
+                          .filter((o) => o.sinkId !== "default")
+                          .map((out) => (
+                            <SelectItem key={out.sinkId} value={out.sinkId}>
+                              {out.isHdmi ? `📺 HDMI · ${out.label}` : out.label}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                    {audioOutputs.hasHdmiOutput && (
+                      <Badge variant="outline" className="h-5 border-emerald-500/40 bg-emerald-500/10 px-1.5 text-[0.6rem] text-emerald-300">
+                        HDMI Audio Detected
+                      </Badge>
+                    )}
+                    {audioOutputs.hasRedactedLabels && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        className="h-6 text-[0.62rem]"
+                        onClick={() => void audioOutputs.unlockDeviceLabels()}
+                      >
+                        Reveal HDMI Name
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="h-6 w-6"
+                      title="Refresh HDMI / speaker audio outputs"
+                      onClick={() => void audioOutputs.refreshOutputs()}
+                    >
+                      <RefreshCwIcon className={cn("size-3", audioOutputs.loading && "animate-spin")} />
+                    </Button>
+                  </div>
+                  {!audioOutputs.hasHdmiOutput && (
+                    <span className="text-[0.62rem] text-muted-foreground">
+                      Connect an audio-capable HDMI TV/projector &amp; click Refresh to route Audio Bible over HDMI.
+                    </span>
+                  )}
                 </div>
 
                 {/* Verses / Fallback Display */}

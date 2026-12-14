@@ -14,7 +14,7 @@ import type { ReleaseAsset, SmartUpdatePlan, UpdateInfo } from "@/types/update"
 const GITHUB_API_LATEST =
   "https://api.github.com/repos/calvaryarmies/Lifestone-church-ai/releases/latest"
 const STORAGE_KEY = "lifestone_latest_update"
-const FALLBACK_VERSION = "1.3.0"
+const FALLBACK_VERSION = "1.3.1"
 
 export type SmartDownloadStatus =
   | "idle"
@@ -51,13 +51,32 @@ export function selectSmartUpdateAsset(
 ): SmartUpdatePlan | null {
   if (!Array.isArray(assets) || assets.length === 0) return null
 
-  const isLiteAsset = (a: ReleaseAsset) =>
-    a.name.toLowerCase().includes("lite") &&
-    (a.name.toLowerCase().endsWith(".exe") || a.name.toLowerCase().endsWith(".msi"))
+  const isLiteSmartDeltaAsset = (a: ReleaseAsset) => {
+    const lower = a.name.toLowerCase()
+    return (
+      lower.includes("lite") &&
+      lower.includes("smart-update") &&
+      lower.endsWith(".exe")
+    )
+  }
 
-  const isSmartDeltaAsset = (a: ReleaseAsset) =>
-    a.name.toLowerCase().includes("smart-update") &&
-    a.name.toLowerCase().endsWith(".exe")
+  const isLiteFullAsset = (a: ReleaseAsset) => {
+    const lower = a.name.toLowerCase()
+    return (
+      lower.includes("lite") &&
+      !lower.includes("smart-update") &&
+      (lower.endsWith(".exe") || lower.endsWith(".msi"))
+    )
+  }
+
+  const isStandardSmartDeltaAsset = (a: ReleaseAsset) => {
+    const lower = a.name.toLowerCase()
+    return (
+      !lower.includes("lite") &&
+      lower.includes("smart-update") &&
+      lower.endsWith(".exe")
+    )
+  }
 
   const isFullWindowsAsset = (a: ReleaseAsset) => {
     const lower = a.name.toLowerCase()
@@ -85,32 +104,46 @@ export function selectSmartUpdateAsset(
   }
 
   const fullAsset = assets.find(isFullWindowsAsset) ?? null
-  const liteAsset = assets.find(isLiteAsset) ?? null
-  const smartDeltaAsset = assets.find(isSmartDeltaAsset) ?? null
+  const liteFullAsset = assets.find(isLiteFullAsset) ?? null
+  const liteSmartDeltaAsset = assets.find(isLiteSmartDeltaAsset) ?? null
+  const standardSmartDeltaAsset = assets.find(isStandardSmartDeltaAsset) ?? null
 
-  // 1. Lifestone Lite Edition -> always update with the compact ~30 MB Lite package
+  // 1. Lifestone Lite Edition -> strictly stay on Lite builds (never cross-upgrade to Standard!)
   if (edition.edition === "lite" || !edition.hasLocalWhisper) {
-    if (liteAsset) {
-      const savedBytes = fullAsset
-        ? Math.max(0, fullAsset.size - liteAsset.size)
-        : 0
+    if (edition.bibleVaultReady && liteSmartDeltaAsset) {
+      const baseline = liteFullAsset ?? fullAsset
+      const savedBytes = baseline
+        ? Math.max(0, baseline.size - liteSmartDeltaAsset.size)
+        : edition.bibleVaultSavedBytes ?? 0
       return {
-        kind: "lite",
-        asset: liteAsset,
-        fullAsset,
+        kind: "smart-delta",
+        asset: liteSmartDeltaAsset,
+        fullAsset: liteFullAsset,
         savedBytes,
       }
     }
+    if (liteFullAsset) {
+      const savedBytes = fullAsset
+        ? Math.max(0, fullAsset.size - liteFullAsset.size)
+        : 0
+      return {
+        kind: "lite",
+        asset: liteFullAsset,
+        fullAsset: liteFullAsset,
+        savedBytes,
+      }
+    }
+    return null
   }
 
-  // 2. Standard Edition with local AI models preserved in vault -> ~30 MB Smart Delta package!
-  if (edition.aiVaultReady && smartDeltaAsset) {
+  // 2. Standard Edition with local AI & Bible vaults preserved -> ~20-25 MB Smart Delta package!
+  if (edition.aiVaultReady && edition.bibleVaultReady && standardSmartDeltaAsset) {
     const savedBytes = fullAsset
-      ? Math.max(0, fullAsset.size - smartDeltaAsset.size)
-      : edition.aiVaultSavedBytes
+      ? Math.max(0, fullAsset.size - standardSmartDeltaAsset.size)
+      : edition.aiVaultSavedBytes + (edition.bibleVaultSavedBytes ?? 0)
     return {
       kind: "smart-delta",
-      asset: smartDeltaAsset,
+      asset: standardSmartDeltaAsset,
       fullAsset,
       savedBytes,
     }

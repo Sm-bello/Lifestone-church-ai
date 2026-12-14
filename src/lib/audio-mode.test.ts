@@ -11,6 +11,7 @@ import {
 } from "@/stores/audio-mode-store"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useWorldStore } from "@/stores/world-store"
+import { useSettingsStore } from "@/stores/settings-store"
 import { deriveLiveVerse, toVerseRenderData } from "@/hooks/use-broadcast"
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -36,8 +37,9 @@ function jsonResponse(body: unknown, status = 200, headers?: Record<string, stri
 describe("Audio Mode — BibleBrainProvider & Store", () => {
   beforeEach(() => {
     resetDefaultAudioScriptureProvider()
-    useBroadcastStore.setState({ isLive: false, liveVerse: null })
+    useBroadcastStore.setState({ isLive: false, liveVerse: null, currentMedia: null })
     useWorldStore.setState({ enabled: false })
+    useSettingsStore.setState({ bibleBrainApiKey: "", allowBundledAudioKey: false })
     useAudioModeStore.setState({
       enabled: false,
       isConsoleOpen: false,
@@ -456,5 +458,148 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
     expect(findActiveVerseIndexAtTime(verses, timestamps, 0.0)).toBe(0)
     expect(findActiveVerseIndexAtTime(verses, timestamps, 5.5)).toBe(1)
     expect(findActiveVerseIndexAtTime(verses, timestamps, 12.0)).toBe(2)
+  })
+
+  it("gates bundled API key behind Allow Key consent (0 network calls until allowed) and activates immediately once allowed", async () => {
+    vi.stubEnv("BIBLE_BRAIN_API_KEY", "test-bundled-secret-key")
+    const fetchSpy = vi.fn(async () =>
+      jsonResponse({
+        data: [{ iso: "eng", name: "English", autonym: "English", bibles: 1 }],
+        meta: { pagination: { total_pages: 1 } },
+      })
+    )
+    const prevFetch = globalThis.fetch
+    globalThis.fetch = fetchSpy as unknown as typeof fetch
+
+    try {
+      resetDefaultAudioScriptureProvider()
+
+      // Consent NOT granted yet -> gated with pending consent flag & 0 network calls
+      expect(useAudioModeStore.getState().isProviderConfigured()).toBe(false)
+      expect(useAudioModeStore.getState().hasBundledKeyPendingConsent()).toBe(true)
+
+      await useAudioModeStore.getState().toggleAudioMode(true)
+      expect(fetchSpy).not.toHaveBeenCalled()
+
+      // Operator clicks "Allow Key"
+      useSettingsStore.getState().setAllowBundledAudioKey(true)
+      expect(useAudioModeStore.getState().isProviderConfigured()).toBe(true)
+      expect(useAudioModeStore.getState().hasBundledKeyPendingConsent()).toBe(false)
+
+      await useAudioModeStore.getState().loadLanguages(true)
+      expect(fetchSpy).toHaveBeenCalled()
+      expect(useAudioModeStore.getState().languages[0]?.code).toBe("eng")
+    } finally {
+      globalThis.fetch = prevFetch
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it("overrideLiveScreen clears blocking Media Bucket, turns Live ON, and tracks chapter switches aloud", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input)).pathname
+      if (p.endsWith("/languages")) {
+        return jsonResponse({ data: [{ iso: "eng", name: "English", autonym: "English", bibles: 1 }] })
+      }
+      if (p.endsWith("/download/list")) {
+        return jsonResponse({ data: [] })
+      }
+      if (p.endsWith("/bibles") && !p.includes("/bibles/")) {
+        return jsonResponse({
+          data: [
+            {
+              abbr: "ENGKJV",
+              name: "King James Version",
+              iso: "eng",
+              language: "English",
+              alphabet: { script: "Latn", direction: "ltr" },
+              filesets: {
+                "dbp-prod": [
+                  { id: "ENGKJV_ET", type: "text_plain", size: "C" },
+                  { id: "ENGKJV_DA", type: "audio", size: "NT", codec: "mp3" },
+                ],
+              },
+            },
+          ],
+          meta: { pagination: { total_pages: 1 } },
+        })
+      }
+      if (p.endsWith("/bibles/ENGKJV")) {
+        return jsonResponse({
+          data: {
+            abbr: "ENGKJV",
+            name: "King James Version",
+            iso: "eng",
+            alphabet: { script: "Latn", direction: "ltr" },
+            filesets: {
+              "dbp-prod": [
+                { id: "ENGKJV_ET", type: "text_plain", size: "C" },
+                { id: "ENGKJV_DA", type: "audio", size: "NT", codec: "mp3" },
+              ],
+            },
+            books: [{ book_id: "JHN", name: "John", chapters: [1, 2, 3], testament: "NT" }],
+          },
+        })
+      }
+      if (p.endsWith("/copyright")) return jsonResponse({ data: [] })
+      if (p.endsWith("/ENGKJV_ET/JHN/1")) {
+        return jsonResponse({
+          data: [{ verse_start: 1, verse_text: "In the beginning was the Word." }],
+        })
+      }
+      if (p.endsWith("/ENGKJV_ET/JHN/3")) {
+        return jsonResponse({
+          data: [{ verse_start: 16, verse_text: "For God so loved the world." }],
+        })
+      }
+      if (p.includes("/ENGKJV_DA/JHN/")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/JHN.mp3" }] })
+      }
+      return jsonResponse({ data: [] })
+    })
+
+    setAudioScriptureProvider(
+      new BibleBrainProvider({
+        getApiKey: () => "test-key",
+        fetchFn: fetchMock as unknown as typeof fetch,
+      })
+    )
+
+    // Pre-seed blocking media & Live = OFF
+    useBroadcastStore.setState({
+      isLive: false,
+      currentMedia: {
+        id: "media-bg-1",
+        name: "Sermon Title Slide",
+        type: "image",
+        filePath: "/tmp/slide.png",
+        fileUrl: "asset://slide.png",
+        createdAt: Date.now(),
+      },
+    })
+
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    useAudioModeStore.getState().setOverrideLiveScreen(true)
+    await useAudioModeStore.getState().selectBible("ENGKJV")
+    await useAudioModeStore.getState().confirmDataWarningAndPlay()
+
+    // Pressing Play with overrideLiveScreen cleared media & turned Live ON
+    expect(useBroadcastStore.getState().isLive).toBe(true)
+    expect(useBroadcastStore.getState().currentMedia).toBeNull()
+    expect(
+      deriveLiveVerse({ isLive: true, selectedVerse: null, translation: "KJV" })
+        ?.reference
+    ).toBe("John 1:1 (ENGKJV)")
+
+    // Switch chapter to John 3 & press Play -> immediately updates Live output
+    await useAudioModeStore.getState().loadChapter("JHN", 3, { autoPlay: true })
+    expect(useBroadcastStore.getState().isLive).toBe(true)
+    const ch3 = deriveLiveVerse({
+      isLive: true,
+      selectedVerse: null,
+      translation: "KJV",
+    })
+    expect(ch3?.reference).toBe("John 3:16 (ENGKJV)")
+    expect(ch3?.segments[0]?.text).toBe("For God so loved the world.")
   })
 })
