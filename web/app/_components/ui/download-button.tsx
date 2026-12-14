@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   IconBrandApple,
   IconBrandWindows,
@@ -66,6 +67,216 @@ export function fetchLatestReleaseData() {
   return releaseDataPromise;
 }
 
+export interface ResolvedReleaseUrls {
+  version: string;
+  windows: string;
+  windowsLite: string;
+  mac: string;
+  linux: string;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function resolveReleaseUrls(data: any): ResolvedReleaseUrls {
+  const version =
+    typeof data?.tag_name === "string" && data.tag_name.trim()
+      ? data.tag_name.trim()
+      : CURRENT_VERSION;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const assets: any[] = Array.isArray(data?.assets) ? data.assets : [];
+
+  const standardAsset = assets.find(
+    (a) =>
+      !a.name?.toLowerCase().includes("lite") &&
+      !a.name?.toLowerCase().includes("smart-update") &&
+      (a.name?.endsWith("setup.exe") || a.name?.endsWith(".exe"))
+  );
+  const liteAsset = assets.find(
+    (a) =>
+      a.name?.toLowerCase().includes("lite") &&
+      !a.name?.toLowerCase().includes("smart-update") &&
+      (a.name?.endsWith(".exe") || a.name?.endsWith(".msi"))
+  );
+  const macAsset = assets.find((a) => a.name?.endsWith(".dmg"));
+  const linuxAsset =
+    assets.find((a) => a.name?.endsWith(".deb")) ||
+    assets.find((a) => a.name?.endsWith(".AppImage"));
+
+  return {
+    version,
+    windows: standardAsset?.browser_download_url || DEFAULT_URLS.windows,
+    windowsLite: liteAsset?.browser_download_url || DEFAULT_URLS.windowsLite,
+    mac: macAsset?.browser_download_url || DEFAULT_URLS.mac,
+    linux: linuxAsset?.browser_download_url || DEFAULT_URLS.linux,
+  };
+}
+
+function EditionDownloadModal({
+  open,
+  onClose,
+  version,
+  standardUrl,
+  liteUrl,
+  onDownloadStarted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  version: string;
+  standardUrl: string;
+  liteUrl: string;
+  onDownloadStarted?: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="guide-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-xl rounded-2xl border border-border-strong bg-[#0B172A] p-6 sm:p-8 shadow-2xl text-left overflow-y-auto max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-5 right-5 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-white/10 transition-colors"
+          aria-label="Close dialog"
+        >
+          <IconX size={20} />
+        </button>
+
+        <div className="flex items-center gap-3 mb-3 pr-8">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-accent/15 border border-accent/30 flex items-center justify-center text-accent">
+            <IconCpu size={22} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 id="guide-modal-title" className="text-lg font-semibold text-foreground">
+                Download Lifestone for Windows
+              </h3>
+              <span className="inline-flex items-center rounded-full bg-accent-cyan/15 border border-accent-cyan/35 px-2.5 py-0.5 text-[11px] font-bold text-accent-cyan">
+                {version}
+              </span>
+            </div>
+            <p className="text-xs text-accent-gold font-medium mt-0.5">
+              3-Step Book Search • Instant Audio Mode • 438 Offline World Bibles • Smart Updates
+            </p>
+          </div>
+        </div>
+
+        <p className="text-sm text-muted-foreground mb-5 leading-relaxed">
+          Choose the Windows {version} build that matches your sanctuary computer. Both ship 5 open Bible translations, 2,937 hymns &amp; HDMI auto-detect:
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+          {/* Standard Edition Card */}
+          <div className="flex flex-col justify-between rounded-xl border border-border bg-surface-strong/60 p-4 relative">
+            <div>
+              <div className="flex items-center gap-2 mb-2 text-primary">
+                <IconBolt size={18} />
+                <span className="font-semibold text-sm">Standard (~317 MB)</span>
+              </div>
+              <p className="text-xs font-medium text-foreground mb-2">
+                For Modern Core, Ryzen &amp; GPU PCs
+              </p>
+              <ul className="text-xs text-muted-foreground space-y-1.5 mb-4">
+                <li>• Intel Core i3 / i5 / i7 / i9 (4th gen+)</li>
+                <li>• AMD Ryzen (all series) &amp; GPU rigs</li>
+                <li>• Offline Dual Whisper AI Speech-to-Scripture</li>
+                <li>• ~24 MB future Smart In-App Updates</li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerDirectDownload(standardUrl);
+                onDownloadStarted?.();
+                onClose();
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:bg-white/90 transition-colors cursor-pointer"
+            >
+              <IconDownload size={14} />
+              <span>Download Standard ({version})</span>
+            </button>
+          </div>
+
+          {/* Lite Edition Card */}
+          <div className="flex flex-col justify-between rounded-xl border border-accent-cyan/40 bg-accent-cyan/5 p-4 relative">
+            <span className="absolute -top-2.5 right-3 bg-accent-cyan text-[10px] font-bold text-background px-2 py-0.5 rounded-full uppercase tracking-wider">
+              Universal Safe
+            </span>
+            <div>
+              <div className="flex items-center gap-2 mb-2 text-accent-cyan">
+                <IconFeather size={18} />
+                <span className="font-semibold text-sm">Lite (~47 MB)</span>
+              </div>
+              <p className="text-xs font-medium text-foreground mb-2">
+                For Budget &amp; Older Laptops
+              </p>
+              <ul className="text-xs text-muted-foreground space-y-1.5 mb-4">
+                <li>• Intel Pentium (N3530, Gold, Silver)</li>
+                <li>• Intel Celeron, Atom, Core 2 Duo</li>
+                <li>• Motion Video Themes, World &amp; Audio Mode</li>
+                <li>• ~19 MB future Smart In-App Updates</li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerDirectDownload(liteUrl);
+                onDownloadStarted?.();
+                onClose();
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent-cyan to-blue-600 px-3 py-2 text-xs font-semibold text-white hover:brightness-110 transition-all cursor-pointer shadow-md shadow-cyan-500/20"
+            >
+              <IconDownload size={14} />
+              <span>Download Lite ({version})</span>
+            </button>
+          </div>
+        </div>
+
+        {/* How to check section */}
+        <div className="rounded-xl border border-border bg-surface-strong/70 p-4 text-xs space-y-2 mb-5">
+          <p className="font-semibold text-foreground flex items-center gap-1.5">
+            <span>🔍</span>
+            <span>How to check your PC in 10 seconds:</span>
+          </p>
+          <p className="text-muted-foreground leading-relaxed">
+            Open Windows <strong>Settings</strong> (or press <strong>Win + I</strong>) → <strong>System</strong> → <strong>About</strong>. Look at your <strong>Processor</strong> line:
+          </p>
+          <div className="rounded-lg bg-black/40 p-2.5 font-mono text-[11px] text-foreground/90 border border-border space-y-1">
+            <p>Processor: <span className="text-accent-cyan">Intel(R) Pentium(R) CPU N3530...</span> → <strong className="text-accent-cyan">Choose Lite</strong></p>
+            <p>Processor: <span className="text-primary">Intel(R) Core(TM) i5-1135G7...</span> → <strong className="text-primary">Choose Standard</strong></p>
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-border-strong px-5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 export interface DownloadButtonProps {
   size?: "md" | "lg";
   className?: string;
@@ -85,28 +296,25 @@ export function DownloadButton({
   const activePlatform: Platform = platform ?? "windows";
 
   const [version, setVersion] = useState<string>(CURRENT_VERSION);
-  const [downloadUrl, setDownloadUrl] = useState<string>(() => {
-    if (activePlatform === "windows") return DEFAULT_URLS.windows;
-    if (activePlatform === "mac") return DEFAULT_URLS.mac;
-    if (activePlatform === "linux") return DEFAULT_URLS.linux;
-    return DEFAULT_URLS.other;
+  const [releaseUrls, setReleaseUrls] = useState<ResolvedReleaseUrls>({
+    version: CURRENT_VERSION,
+    windows: DEFAULT_URLS.windows,
+    windowsLite: DEFAULT_URLS.windowsLite,
+    mac: DEFAULT_URLS.mac,
+    linux: DEFAULT_URLS.linux,
   });
 
+  const downloadUrl =
+    activePlatform === "mac"
+      ? releaseUrls.mac
+      : activePlatform === "linux"
+        ? releaseUrls.linux
+        : releaseUrls.windows;
+
   const [showMobileModal, setShowMobileModal] = useState(false);
+  const [showEditionModal, setShowEditionModal] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (activePlatform === "windows") {
-      setDownloadUrl(DEFAULT_URLS.windows);
-    } else if (activePlatform === "mac") {
-      setDownloadUrl(DEFAULT_URLS.mac);
-    } else if (activePlatform === "linux") {
-      setDownloadUrl(DEFAULT_URLS.linux);
-    } else {
-      setDownloadUrl(DEFAULT_URLS.other);
-    }
-  }, [activePlatform]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -114,38 +322,9 @@ export function DownloadButton({
     if (activePlatform !== "mobile") {
       fetchLatestReleaseData().then((data) => {
         if (isCancelled || !data) return;
-
-        if (data.tag_name) {
-          setVersion(data.tag_name);
-        }
-
-        const assets = data.assets || [];
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let targetAsset: any = null;
-
-        if (activePlatform === "mac") {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          targetAsset = assets.find((a: any) => a.name?.endsWith(".dmg"));
-        } else if (activePlatform === "linux") {
-          targetAsset =
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            assets.find((a: any) => a.name?.endsWith(".deb")) ||
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            assets.find((a: any) => a.name?.endsWith(".AppImage"));
-        } else {
-          // Standard Windows (Full GPU/AI build ~317 MB — NEVER fall back to Lite or Smart-Update delta!)
-          targetAsset = assets.find(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (a: any) =>
-              !a.name?.toLowerCase().includes("lite") &&
-              !a.name?.toLowerCase().includes("smart-update") &&
-              (a.name?.endsWith("setup.exe") || a.name?.endsWith(".exe"))
-          );
-        }
-
-        if (targetAsset?.browser_download_url) {
-          setDownloadUrl(targetAsset.browser_download_url);
-        }
+        const resolved = resolveReleaseUrls(data);
+        setVersion(resolved.version);
+        setReleaseUrls(resolved);
       });
     }
 
@@ -185,6 +364,10 @@ export function DownloadButton({
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
     e.preventDefault();
+    if (activePlatform === "windows") {
+      setShowEditionModal(true);
+      return;
+    }
     setDownloading(true);
     triggerDirectDownload(downloadUrl);
     setTimeout(() => setDownloading(false), 2500);
@@ -276,7 +459,7 @@ export function DownloadButton({
                 <div className="flex items-start gap-2">
                   <span className="text-emerald-400 text-base">⚡</span>
                   <span>
-                    <strong>Two Editions Ready:</strong> Standard (~317 MB for Core i3/i5/i7, Ryzen &amp; GPU) and Lite (~32 MB for Intel Pentium &amp; Celeron PCs — full features minus heavy local GPU AI).
+                    <strong>Two Editions Ready:</strong> Standard (~317 MB for Core i3/i5/i7, Ryzen &amp; GPU) and Lite (~47 MB for Intel Pentium &amp; Celeron PCs — full features minus heavy local GPU AI).
                   </span>
                 </div>
               </div>
@@ -306,27 +489,40 @@ export function DownloadButton({
   }
 
   const buttonEl = (
-    <Button
-      href={downloadUrl}
-      target="_self"
-      download=""
-      variant="primary"
-      size={size}
-      className={className}
-      onClick={handleStandardDownloadClick}
-    >
-      {downloading ? (
-        <>
-          <IconCheck size={16} className="animate-in zoom-in" stroke={2.5} />
-          <span>Starting download...</span>
-        </>
-      ) : (
-        <>
-          {showIcon && <Icon size={16} aria-hidden stroke={2} />}
-          <span suppressHydrationWarning>{text}</span>
-        </>
-      )}
-    </Button>
+    <>
+      <Button
+        href={downloadUrl}
+        target="_self"
+        download=""
+        variant="primary"
+        size={size}
+        className={className}
+        onClick={handleStandardDownloadClick}
+      >
+        {downloading ? (
+          <>
+            <IconCheck size={16} className="animate-in zoom-in" stroke={2.5} />
+            <span>Starting download...</span>
+          </>
+        ) : (
+          <>
+            {showIcon && <Icon size={16} aria-hidden stroke={2} />}
+            <span suppressHydrationWarning>{text}</span>
+          </>
+        )}
+      </Button>
+      <EditionDownloadModal
+        open={showEditionModal}
+        onClose={() => setShowEditionModal(false)}
+        version={version}
+        standardUrl={releaseUrls.windows}
+        liteUrl={releaseUrls.windowsLite}
+        onDownloadStarted={() => {
+          setDownloading(true);
+          setTimeout(() => setDownloading(false), 2500);
+        }}
+      />
+    </>
   );
 
   if (!showCompatibilityNotice || activePlatform !== "windows") {
@@ -356,50 +552,16 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
     let isCancelled = false;
     fetchLatestReleaseData().then((data) => {
       if (isCancelled || !data) return;
-
-      if (data.tag_name) {
-        setVersion(data.tag_name);
-      }
-
-      const assets = data.assets || [];
-      const targetLite = assets.find(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (a: any) =>
-          a.name?.toLowerCase().includes("lite") &&
-          (a.name?.endsWith(".exe") || a.name?.endsWith(".msi"))
-      );
-      const targetStandard = assets.find(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (a: any) =>
-          !a.name?.toLowerCase().includes("lite") &&
-          !a.name?.toLowerCase().includes("smart-update") &&
-          (a.name?.endsWith("setup.exe") || a.name?.endsWith(".exe"))
-      );
-
-      if (targetLite?.browser_download_url) {
-        setLiteUrl(targetLite.browser_download_url);
-      }
-      if (targetStandard?.browser_download_url) {
-        setStandardUrl(targetStandard.browser_download_url);
-      }
+      const resolved = resolveReleaseUrls(data);
+      setVersion(resolved.version);
+      setLiteUrl(resolved.windowsLite);
+      setStandardUrl(resolved.windows);
     });
 
     return () => {
       isCancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setShowGuideModal(false);
-      }
-    }
-    if (showGuideModal) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showGuideModal]);
 
   const handleLiteDownloadClick = (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -457,7 +619,7 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
               ) : (
                 <>
                   <IconDownload size={15} className="text-white group-hover:-translate-y-0.5 transition-transform" />
-                  <span>Download Lite</span>
+                  <span>Download Lite ({version})</span>
                 </>
               )}
             </button>
@@ -475,137 +637,17 @@ export function WindowsCompatibilityNotice({ className }: { className?: string }
         </div>
       </div>
 
-      {showGuideModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="guide-modal-title"
-          onClick={() => setShowGuideModal(false)}
-        >
-          <div
-            className="relative w-full max-w-xl rounded-2xl border border-border-strong bg-[#0B172A] p-6 sm:p-8 shadow-2xl text-left overflow-y-auto max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setShowGuideModal(false)}
-              className="absolute top-5 right-5 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-white/10 transition-colors"
-              aria-label="Close dialog"
-            >
-              <IconX size={20} />
-            </button>
-
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-10 h-10 rounded-xl bg-accent/15 border border-accent/30 flex items-center justify-center text-accent">
-                <IconCpu size={22} />
-              </div>
-              <div>
-                <h3 id="guide-modal-title" className="text-lg font-semibold text-foreground">
-                  Choosing the Right Lifestone Edition
-                </h3>
-                <p className="text-xs text-accent-gold font-medium">
-                  Both editions ship 5 open Bible translations, 2,937 hymns &amp; HDMI auto-detect — 100% offline
-                </p>
-              </div>
-            </div>
-
-            <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-              To guarantee Lifestone starts instantly and runs smoothly on every church computer, we provide two specialized Windows builds:
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-              {/* Standard Edition Card */}
-              <div className="flex flex-col justify-between rounded-xl border border-border bg-surface-strong/60 p-4 relative">
-                <div>
-                  <div className="flex items-center gap-2 mb-2 text-primary">
-                    <IconBolt size={18} />
-                    <span className="font-semibold text-sm">Standard (~317 MB)</span>
-                  </div>
-                  <p className="text-xs font-medium text-foreground mb-2">
-                    For Modern Core, Ryzen &amp; GPU PCs
-                  </p>
-                  <ul className="text-xs text-muted-foreground space-y-1.5 mb-4">
-                    <li>• Intel Core i3 / i5 / i7 / i9 (4th gen+)</li>
-                    <li>• AMD Ryzen (all series) &amp; GPU rigs</li>
-                    <li>• Heavy Dual Whisper AI (Base + Tiny)</li>
-                    <li>• AVX2 vector acceleration</li>
-                  </ul>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerDirectDownload(standardUrl);
-                    setShowGuideModal(false);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:bg-white/90 transition-colors cursor-pointer"
-                >
-                  <IconDownload size={14} />
-                  <span>Download Standard ({version})</span>
-                </button>
-              </div>
-
-              {/* Lite Edition Card */}
-              <div className="flex flex-col justify-between rounded-xl border border-accent-cyan/40 bg-accent-cyan/5 p-4 relative">
-                <span className="absolute -top-2.5 right-3 bg-accent-cyan text-[10px] font-bold text-background px-2 py-0.5 rounded-full uppercase tracking-wider">
-                  Universal Safe
-                </span>
-                <div>
-                  <div className="flex items-center gap-2 mb-2 text-accent-cyan">
-                    <IconFeather size={18} />
-                    <span className="font-semibold text-sm">Lite (~47 MB)</span>
-                  </div>
-                  <p className="text-xs font-medium text-foreground mb-2">
-                    For Budget &amp; Older Laptops
-                  </p>
-                  <ul className="text-xs text-muted-foreground space-y-1.5 mb-4">
-                    <li>• Intel Pentium (N3530, Gold, Silver)</li>
-                    <li>• Intel Celeron, Atom, Core 2 Duo</li>
-                    <li>• Full Motion Video Themes, World &amp; Audio Mode</li>
-                    <li>• No heavy local AI bloat, &lt; 150 MB RAM</li>
-                  </ul>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerDirectDownload(liteUrl);
-                    setShowGuideModal(false);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent-cyan to-blue-600 px-3 py-2 text-xs font-semibold text-white hover:brightness-110 transition-all cursor-pointer shadow-md shadow-cyan-500/20"
-                >
-                  <IconDownload size={14} />
-                  <span>Download Lite ({version})</span>
-                </button>
-              </div>
-            </div>
-
-            {/* How to check section */}
-            <div className="rounded-xl border border-border bg-surface-strong/70 p-4 text-xs space-y-2 mb-6">
-              <p className="font-semibold text-foreground flex items-center gap-1.5">
-                <span>🔍</span>
-                <span>How to check your PC in 10 seconds:</span>
-              </p>
-              <p className="text-muted-foreground leading-relaxed">
-                Open Windows <strong>Settings</strong> (or press <strong>Win + I</strong>) → <strong>System</strong> → <strong>About</strong>. Look at your <strong>Processor</strong> line:
-              </p>
-              <div className="rounded-lg bg-black/40 p-2.5 font-mono text-[11px] text-foreground/90 border border-border space-y-1">
-                <p>Processor: <span className="text-accent-cyan">Intel(R) Pentium(R) CPU N3530...</span> → <strong className="text-accent-cyan">Choose Lite</strong></p>
-                <p>Processor: <span className="text-primary">Intel(R) Core(TM) i5-1135G7...</span> → <strong className="text-primary">Choose Standard</strong></p>
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowGuideModal(false)}
-                className="rounded-xl border border-border-strong px-5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <EditionDownloadModal
+        open={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+        version={version}
+        standardUrl={standardUrl}
+        liteUrl={liteUrl}
+        onDownloadStarted={() => {
+          setDownloadingLite(true);
+          setTimeout(() => setDownloadingLite(false), 2500);
+        }}
+      />
     </>
   );
 }

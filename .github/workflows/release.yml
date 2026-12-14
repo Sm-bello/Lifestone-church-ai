@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'web/**'
+      - 'cloudflare/**'
+      - '*.md'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -12,6 +16,7 @@ jobs:
   publish-tauri:
     permissions:
       contents: write
+    continue-on-error: ${{ matrix.platform == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
