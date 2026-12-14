@@ -8,9 +8,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use reqwest::header::RANGE;
-use serde::Serialize;
+use reqwest::header::{ACCEPT, RANGE};
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
+
+const GITHUB_RELEASES_LATEST_URL: &str =
+    "https://api.github.com/repos/calvaryarmies/Lifestone-church-ai/releases/latest";
 
 const AI_VAULT_DIR_NAME: &str = "ai_models_vault";
 const BIBLE_VAULT_DIR_NAME: &str = "bible_vault";
@@ -788,6 +791,71 @@ pub fn apply_smart_update(app: AppHandle, installer_path: String) -> Result<(), 
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReleaseAssetDto {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub browser_download_url: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LatestReleaseDto {
+    #[serde(default)]
+    pub tag_name: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub html_url: String,
+    #[serde(default)]
+    pub assets: Vec<ReleaseAssetDto>,
+}
+
+pub fn parse_github_release_json(body: &str) -> Result<LatestReleaseDto, String> {
+    let parsed: LatestReleaseDto = serde_json::from_str(body)
+        .map_err(|e| format!("Invalid GitHub release payload: {e}"))?;
+    if parsed.tag_name.trim().is_empty() {
+        return Err("GitHub release payload is missing tag_name.".to_string());
+    }
+    Ok(parsed)
+}
+
+/// Fetch the latest official Lifestone GitHub release directly from Rust so
+/// desktop WebView2 CORS preflight restrictions (`403` on custom headers) never
+/// block update checks or Smart Delta detection.
+#[tauri::command]
+pub async fn check_latest_release() -> Result<LatestReleaseDto, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .user_agent(format!("Lifestone-Church-AI/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("Failed initializing update client: {e}"))?;
+
+    let response = client
+        .get(GITHUB_RELEASES_LATEST_URL)
+        .header(ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach GitHub Releases: {e}"))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("GitHub Releases returned HTTP {status}"));
+    }
+
+    let body = response
+        .text()
+        .await
+        .map_err(|e| format!("Failed reading GitHub Releases response: {e}"))?;
+    parse_github_release_json(&body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -810,5 +878,28 @@ mod tests {
         .is_ok());
         assert!(validate_update_url("https://evil.example.com/Lifestone_1.3.0_x64-setup.exe").is_err());
         assert!(validate_update_url("http://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.0/a.exe").is_err());
+    }
+
+    #[test]
+    fn test_parse_github_release_json_maps_fields_and_assets() {
+        let sample = r#"{
+            "tag_name": "v1.3.3",
+            "name": "Lifestone v1.3.3",
+            "body": "Release notes",
+            "published_at": "2026-12-14T22:00:00Z",
+            "html_url": "https://github.com/calvaryarmies/Lifestone-church-ai/releases/tag/v1.3.3",
+            "assets": [
+                {
+                    "name": "Lifestone_1.3.3_x64-smart-update.exe",
+                    "browser_download_url": "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.3/Lifestone_1.3.3_x64-smart-update.exe",
+                    "size": 25165824
+                }
+            ]
+        }"#;
+        let dto = parse_github_release_json(sample).unwrap();
+        assert_eq!(dto.tag_name, "v1.3.3");
+        assert_eq!(dto.assets.len(), 1);
+        assert_eq!(dto.assets[0].size, 25_165_824);
+        assert!(parse_github_release_json("{}").is_err());
     }
 }

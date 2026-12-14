@@ -160,6 +160,7 @@ pub fn run() {
             commands::world::world_reject_import_preview,
             commands::world::world_delete_pack,
             commands::updater::get_build_edition,
+            commands::updater::check_latest_release,
             commands::updater::start_smart_update_download,
             commands::updater::cancel_smart_update_download,
             commands::updater::apply_smart_update,

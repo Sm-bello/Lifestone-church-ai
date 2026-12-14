@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.2",
+  id: "cmd-release-alert-v1.3.3",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V132",
+  signature: "LS-CMD-OFFICIAL-V133",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.2",
-  text: "New Build in Town — Lifestone v1.3.2 is now live! Featuring the cleaner non-interrupting Book → Chapter → Verse Quick Search, instant zero-hang Audio Mode streaming with next-chapter prefetch, HDMI Cable Audio Output routing, and ~19–24 MB Dual Smart Updates. Click the Update bell in your top toolbar to upgrade!",
-  timestamp: 1765740000000,
+  releaseVersion: "1.3.3",
+  text: "New Build in Town — Lifestone v1.3.3 is now live! Fixes WebView2 CORS 403 update checks via native Rust GitHub release detection so future updates always pop up reliably, plus 3-step Book → Chapter → Verse search, instant Audio Mode & ~19–24 MB Smart Updates.",
+  timestamp: 1765745000000,
 };
 
 export async function GET() {

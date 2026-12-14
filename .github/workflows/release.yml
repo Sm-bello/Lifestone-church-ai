@@ -16,13 +16,10 @@ jobs:
   publish-tauri:
     permissions:
       contents: write
-    continue-on-error: ${{ matrix.platform == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest'
-            args: '--target aarch64-apple-darwin'
           - platform: 'ubuntu-24.04'
             args: ''
           - platform: 'windows-latest'
@@ -33,8 +30,6 @@ jobs:
             is_lite: 'true'
 
     runs-on: ${{ matrix.platform }}
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "10.15"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,6 +135,46 @@ jobs:
             gh release upload "v${VER}" "$SMART_EXE" --clobber
           fi
 
+  publish-macos:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "10.15"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - name: Fetch Core AI Models
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          mkdir -p data models/whisper models/minilm-onnx/onnx
+          gh release download v1.0.0-models -p "lifestone.db" -D data/ || curl -fSL -o data/lifestone.db "https://github.com/Sm-bello/Lifestone-church-ai/releases/download/v1.0.0-models/lifestone.db"
+          curl -sSL -o models/whisper/ggml-base.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
+          curl -sSL -o models/whisper/ggml-tiny.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"
+          gh release download v1.0.0-models -p "model.onnx" -D models/minilm-onnx/onnx/ || curl -fSL -o models/minilm-onnx/onnx/model.onnx "https://github.com/Sm-bello/Lifestone-church-ai/releases/download/v1.0.0-models/model.onnx"
+      - uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+      - run: bun install
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Tauri macOS
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Lifestone v__VERSION__ — Native Smart Updater, Stepped Search & Instant Audio Mode'
+          releaseBody: '⚡ New in v__VERSION__: Native CORS-free Smart Update detection, non-interrupting 3-step Book → Chapter → Verse search, instant zero-hang Audio Mode with next-chapter prefetch, HDMI Cable Audio routing, and ~19–24 MB Dual Smart Updates.'
+          releaseDraft: false
+          prerelease: false
+          args: '--target aarch64-apple-darwin'
+
       - name: Build & Upload Windows Lite Smart-Update Delta Package
         if: matrix.platform == 'windows-latest' && matrix.is_lite == 'true'
         env:
@@ -155,3 +190,43 @@ jobs:
             cp "$SRC_EXE" "$SMART_EXE"
             gh release upload "v${VER}" "$SMART_EXE" --clobber
           fi
+
+  publish-macos:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "10.15"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - name: Fetch Core AI Models
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          mkdir -p data models/whisper models/minilm-onnx/onnx
+          gh release download v1.0.0-models -p "lifestone.db" -D data/ || curl -fSL -o data/lifestone.db "https://github.com/Sm-bello/Lifestone-church-ai/releases/download/v1.0.0-models/lifestone.db"
+          curl -sSL -o models/whisper/ggml-base.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
+          curl -sSL -o models/whisper/ggml-tiny.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"
+          gh release download v1.0.0-models -p "model.onnx" -D models/minilm-onnx/onnx/ || curl -fSL -o models/minilm-onnx/onnx/model.onnx "https://github.com/Sm-bello/Lifestone-church-ai/releases/download/v1.0.0-models/model.onnx"
+      - uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+      - run: bun install
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Tauri macOS
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Lifestone v__VERSION__ — Native Smart Updater, Stepped Search & Instant Audio Mode'
+          releaseBody: '⚡ New in v__VERSION__: Native CORS-free Smart Update detection, non-interrupting 3-step Book → Chapter → Verse search, instant zero-hang Audio Mode with next-chapter prefetch, HDMI Cable Audio routing, and ~19–24 MB Dual Smart Updates.'
+          releaseDraft: false
+          prerelease: false
+          args: '--target aarch64-apple-darwin'

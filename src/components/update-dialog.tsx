@@ -37,6 +37,7 @@ export function UpdateDialog() {
   const hasUpdate = useUpdateStore((s) => s.hasUpdate)
   const isChecking = useUpdateStore((s) => s.isChecking)
   const lastCheckedAt = useUpdateStore((s) => s.lastCheckedAt)
+  const checkError = useUpdateStore((s) => s.checkError)
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates)
 
   const downloadStatus = useUpdateStore((s) => s.downloadStatus)
@@ -62,7 +63,7 @@ export function UpdateDialog() {
   const handleManualCheck = async () => {
     setFeedback(null)
     const update = await checkForUpdates(false)
-    if (!update) {
+    if (!update && !useUpdateStore.getState().checkError) {
       setFeedback("You're on the latest version!")
       setTimeout(() => setFeedback(null), 3000)
     }
@@ -320,16 +321,16 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.2 */}
+            {/* Feature Spotlight Card for v1.3.3 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.2 • Stepped Search &amp; Instant Audio Mode
+                  What&apos;s New in v1.3.3 • Native Smart Updater &amp; Stepped Search
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Non-Interrupting Book → Chapter → Verse Search &amp; Zero-Hang Audio Streaming
+                Zero-CORS Release Detection, 3-Step Quick Search &amp; Instant Audio Mode
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
@@ -374,17 +375,28 @@ export function UpdateDialog() {
               </div>
             </div>
 
-            <div className="space-y-1 rounded-lg border border-border bg-muted/20 p-3 text-center">
-              <p className="text-xs text-muted-foreground">
-                You are currently running the latest official release:{" "}
-                <strong>v{currentVersion}</strong>
-              </p>
-              {lastCheckedAt && (
-                <p className="text-[0.65rem] text-muted-foreground/70">
-                  Last checked: {new Date(lastCheckedAt).toLocaleTimeString()}
+            {checkError ? (
+              <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-center">
+                <p className="text-xs font-medium text-amber-300">{checkError}</p>
+                {lastCheckedAt && (
+                  <p className="text-[0.65rem] text-muted-foreground/70">
+                    Last successful check: {new Date(lastCheckedAt).toLocaleTimeString()}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1 rounded-lg border border-border bg-muted/20 p-3 text-center">
+                <p className="text-xs text-muted-foreground">
+                  You are currently running the latest official release:{" "}
+                  <strong>v{currentVersion}</strong>
                 </p>
-              )}
-            </div>
+                {lastCheckedAt && (
+                  <p className="text-[0.65rem] text-muted-foreground/70">
+                    Last checked: {new Date(lastCheckedAt).toLocaleTimeString()}
+                  </p>
+                )}
+              </div>
+            )}
 
             {feedback && (
               <div className="text-center text-xs text-emerald-400">

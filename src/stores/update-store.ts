@@ -14,7 +14,20 @@ import type { ReleaseAsset, SmartUpdatePlan, UpdateInfo } from "@/types/update"
 const GITHUB_API_LATEST =
   "https://api.github.com/repos/calvaryarmies/Lifestone-church-ai/releases/latest"
 const STORAGE_KEY = "lifestone_latest_update"
-const FALLBACK_VERSION = "1.3.2"
+const FALLBACK_VERSION = "1.3.3"
+
+interface GitHubLatestReleaseWire {
+  tag_name?: string
+  name?: string
+  body?: string
+  published_at?: string
+  html_url?: string
+  assets?: Array<{
+    name?: string
+    browser_download_url?: string
+    size?: number
+  }>
+}
 
 export type SmartDownloadStatus =
   | "idle"
@@ -170,6 +183,7 @@ interface UpdateState {
   hasUpdate: boolean
   isChecking: boolean
   lastCheckedAt: number | null
+  checkError: string | null
   isDialogOpen: boolean
 
   // Background Smart Update state
@@ -234,6 +248,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   hasUpdate: initialHasUpdate,
   isChecking: false,
   lastCheckedAt: null,
+  checkError: null,
   isDialogOpen: false,
 
   downloadStatus: "idle",
@@ -340,40 +355,74 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     if (isChecking) return false
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      set({
+        checkError: "You appear to be offline. Connect to the internet and try again.",
+      })
       return false
     }
 
-    set({ isChecking: true })
+    set({ isChecking: true, checkError: null })
 
     const editionInfo = await fetchBuildEdition(true)
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 6000)
 
     try {
-      const url = `${GITHUB_API_LATEST}?_t=${Date.now()}`
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          Accept: "application/vnd.github.v3+json",
-          "Cache-Control": "no-cache",
-          Pragma: "no-cache",
-        },
-        cache: "no-store",
-      })
+      let data: GitHubLatestReleaseWire | null = null
 
-      clearTimeout(timeoutId)
+      // Primary path (Desktop Tauri): native Rust reqwest client (0 CORS restrictions)
+      try {
+        const nativeRes = await invoke<GitHubLatestReleaseWire>("check_latest_release")
+        if (nativeRes && typeof nativeRes === "object" && nativeRes.tag_name) {
+          data = nativeRes
+        }
+      } catch {
+        // Fall through to simple CORS fetch (for older binaries, web preview, or unit tests)
+      }
 
-      if (!response.ok) {
-        set({ isChecking: false, lastCheckedAt: Date.now(), editionInfo })
+      // Secondary path (Browser / fallback): strict CORS-simple GET (no Cache-Control/Pragma headers!)
+      if (!data) {
+        const controller =
+          typeof AbortController !== "undefined" ? new AbortController() : null
+        const timeoutId = controller
+          ? setTimeout(() => controller.abort(), 15_000)
+          : null
+
+        try {
+          const url = `${GITHUB_API_LATEST}?_t=${Date.now()}`
+          const response = await fetch(url, {
+            ...(controller ? { signal: controller.signal } : {}),
+            headers: {
+              Accept: "application/vnd.github+json",
+            },
+          })
+          if (timeoutId) clearTimeout(timeoutId)
+
+          if (response.ok) {
+            data = (await response.json()) as GitHubLatestReleaseWire
+          }
+        } catch {
+          if (timeoutId) clearTimeout(timeoutId)
+        }
+      }
+
+      if (!data) {
+        set({
+          isChecking: false,
+          editionInfo,
+          checkError:
+            "Could not reach GitHub Releases. Please check your internet connection and click Check for Updates.",
+        })
         return false
       }
 
-      const data = await response.json()
       const rawTag = data.tag_name || ""
       const version = normalizeVersion(rawTag)
 
       if (!version) {
-        set({ isChecking: false, lastCheckedAt: Date.now(), editionInfo })
+        set({
+          isChecking: false,
+          editionInfo,
+          checkError: "Received an invalid release response from GitHub.",
+        })
         return false
       }
 
@@ -386,10 +435,10 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
           data.html_url ||
           "https://github.com/calvaryarmies/Lifestone-church-ai/releases/latest",
         assets: Array.isArray(data.assets)
-          ? data.assets.map((a: { name: string; browser_download_url: string; size: number }) => ({
-              name: a.name,
-              browser_download_url: a.browser_download_url,
-              size: a.size,
+          ? data.assets.map((a) => ({
+              name: String(a.name ?? ""),
+              browser_download_url: String(a.browser_download_url ?? ""),
+              size: Number(a.size ?? 0),
             }))
           : [],
       }
@@ -409,6 +458,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         hasUpdate,
         isChecking: false,
         lastCheckedAt: Date.now(),
+        checkError: null,
         ...(resetDownloadState
           ? {
               downloadStatus: "idle" as const,
@@ -448,8 +498,12 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
 
       return hasUpdate
     } catch {
-      clearTimeout(timeoutId)
-      set({ isChecking: false, lastCheckedAt: Date.now(), editionInfo })
+      set({
+        isChecking: false,
+        editionInfo,
+        checkError:
+          "Could not reach GitHub Releases. Please check your internet connection and click Check for Updates.",
+      })
       return false
     }
   },

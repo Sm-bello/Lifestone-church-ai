@@ -19,10 +19,12 @@ describe("update-store", () => {
   beforeEach(() => {
     localStorageMock.clear()
     useUpdateStore.setState({
-      currentVersion: "1.0.6",
+      currentVersion: "1.3.1",
       latestRelease: null,
+      smartPlan: null,
       hasUpdate: false,
       isChecking: false,
+      checkError: null,
       isDialogOpen: false,
     })
   })
@@ -32,34 +34,57 @@ describe("update-store", () => {
     expect(state.hasUpdate).toBe(false)
   })
 
-  it("sets hasUpdate = true when GitHub returns a newer version", async () => {
+  it("sets hasUpdate = true and selects Smart Update delta when GitHub returns a newer version without non-safelisted CORS headers", async () => {
     const mockRelease = {
-      tag_name: "v1.0.7",
-      name: "Lifestone v1.0.7",
-      body: "Exciting new features",
-      published_at: "2026-10-18T14:00:00Z",
-      html_url: "https://github.com/calvaryarmies/Lifestone-church-ai/releases/tag/v1.0.7",
-      assets: [],
+      tag_name: "v1.3.3",
+      name: "Lifestone v1.3.3",
+      body: "Native updater fix",
+      published_at: "2026-12-14T22:00:00Z",
+      html_url: "https://github.com/calvaryarmies/Lifestone-church-ai/releases/tag/v1.3.3",
+      assets: [
+        {
+          name: "Lifestone_1.3.3_x64-setup.exe",
+          browser_download_url:
+            "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.3/Lifestone_1.3.3_x64-setup.exe",
+          size: 332_500_000,
+        },
+        {
+          name: "Lifestone_1.3.3_x64-smart-update.exe",
+          browser_download_url:
+            "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.3/Lifestone_1.3.3_x64-smart-update.exe",
+          size: 25_200_000,
+        },
+      ],
     }
 
-    global.fetch = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => mockRelease,
     })
+    global.fetch = fetchMock as unknown as typeof fetch
 
     const hasNewUpdate = await useUpdateStore.getState().checkForUpdates()
     expect(hasNewUpdate).toBe(true)
     expect(useUpdateStore.getState().hasUpdate).toBe(true)
-    expect(useUpdateStore.getState().latestRelease?.version).toBe("1.0.7")
+    expect(useUpdateStore.getState().checkError).toBeNull()
+    expect(useUpdateStore.getState().latestRelease?.version).toBe("1.3.3")
+
+    // Verify no Cache-Control or Pragma headers triggered a CORS OPTIONS 403 preflight
+    const fetchOpts = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined
+    const headerKeys = Object.keys((fetchOpts?.headers as Record<string, string>) ?? {}).map(
+      (k) => k.toLowerCase()
+    )
+    expect(headerKeys).not.toContain("cache-control")
+    expect(headerKeys).not.toContain("pragma")
   })
 
   it("sets hasUpdate = false when GitHub release is equal or older than current version", async () => {
     const mockRelease = {
-      tag_name: "v1.0.6",
-      name: "Lifestone v1.0.6",
+      tag_name: "v1.3.1",
+      name: "Lifestone v1.3.1",
       body: "Current version",
-      published_at: "2026-10-18T14:00:00Z",
-      html_url: "https://github.com/calvaryarmies/Lifestone-church-ai/releases/tag/v1.0.6",
+      published_at: "2026-12-14T20:00:00Z",
+      html_url: "https://github.com/calvaryarmies/Lifestone-church-ai/releases/tag/v1.3.1",
       assets: [],
     }
 
@@ -71,14 +96,16 @@ describe("update-store", () => {
     const hasNewUpdate = await useUpdateStore.getState().checkForUpdates()
     expect(hasNewUpdate).toBe(false)
     expect(useUpdateStore.getState().hasUpdate).toBe(false)
+    expect(useUpdateStore.getState().checkError).toBeNull()
   })
 
-  it("handles offline network failure gracefully without throwing or resetting state", async () => {
+  it("sets checkError on offline/network failure instead of silently reporting up to date", async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error("Network offline"))
 
     const result = await useUpdateStore.getState().checkForUpdates()
     expect(result).toBe(false)
     expect(useUpdateStore.getState().isChecking).toBe(false)
+    expect(useUpdateStore.getState().checkError).toBeTruthy()
   })
 
   it("persists red dot even when dialog is opened and closed", () => {
