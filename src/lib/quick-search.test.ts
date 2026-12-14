@@ -3,6 +3,10 @@ import {
   numberToRoman,
   normalizeInput,
   findMatchingBook,
+  findMatchingBooks,
+  shouldOfferInlineBookSuggestion,
+  parseFullReferenceInput,
+  getBookChapterCount,
   getAutocompleteSuggestion,
   getTabNavigationResult,
   type Book,
@@ -370,5 +374,37 @@ describe("World Mode localized and partial book quick-search", () => {
     expect(ntMatch.stage).toBe("complete")
     expect(ntMatch.matchedBook?.name).toBe("João")
     expect(ntMatch.matchedBook?.book_number).toBe(43)
+  })
+})
+
+describe("Non-interrupting 3-step Quick Search helpers", () => {
+  const stepBooks: Book[] = [
+    ...mockBooks,
+    { id: 4, translation_id: 1, book_number: 4, name: "Numbers", abbreviation: "Num", testament: "OT" },
+    { id: 16, translation_id: 1, book_number: 16, name: "Nehemiah", abbreviation: "Neh", testament: "OT" },
+    { id: 34, translation_id: 1, book_number: 34, name: "Nahum", abbreviation: "Nah", testament: "OT" },
+  ]
+
+  it("holds off inline ghost suggestion on 'N' and 'Ne', then activates on 'Neh' or exact abbr 'Ps'", () => {
+    expect(shouldOfferInlineBookSuggestion("N", stepBooks)).toBe(false)
+    expect(shouldOfferInlineBookSuggestion("Ne", stepBooks)).toBe(false)
+    expect(shouldOfferInlineBookSuggestion("Neh", stepBooks)).toBe(true)
+    expect(shouldOfferInlineBookSuggestion("Ps", stepBooks)).toBe(true)
+  })
+
+  it("ranks matching books cleanly and resolves full references and chapter counts", () => {
+    const nMatches = findMatchingBooks("N", stepBooks)
+    expect(nMatches.map((b) => b.name)).toEqual(["Numbers", "Nehemiah", "Nahum"])
+
+    const nehMatches = findMatchingBooks("Neh", stepBooks)
+    expect(nehMatches[0]?.name).toBe("Nehemiah")
+
+    const parsed = parseFullReferenceInput("Nehemiah 12:27", stepBooks)
+    expect(parsed?.book.name).toBe("Nehemiah")
+    expect(parsed?.chapter).toBe(12)
+    expect(parsed?.verse).toBe(27)
+
+    expect(getBookChapterCount(19)).toBe(150)
+    expect(getBookChapterCount(16)).toBe(13)
   })
 })

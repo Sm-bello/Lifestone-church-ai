@@ -320,40 +320,41 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.1 */}
+            {/* Feature Spotlight Card for v1.3.2 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.1 • Audio Bible, HDMI Audio &amp; Dual Smart Updates
+                  What&apos;s New in v1.3.2 • Stepped Search &amp; Instant Audio Mode
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                One-Click Audio Bible, Live Display Override, HDMI Sound &amp; Light Smart Updates
+                Non-Interrupting Book → Chapter → Verse Search &amp; Zero-Hang Audio Streaming
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
-                  <span className="text-amber-400">🔑</span>
+                  <span className="text-amber-400">📖</span>
                   <span>
-                    <strong>Audio Bible Consent Gate:</strong> Baked-in API access
-                    with strict masked dots — click <strong>Allow Key</strong> in
-                    Settings (with Internet reminder) to stream Scriptures aloud.
+                    <strong>3-Step Quick Search:</strong> Type full book names or
+                    abbreviations (like <code>Neh</code>) without getting cut off,
+                    then step cleanly into <strong>Chapter &gt;</strong> and{" "}
+                    <strong>Verse &gt;</strong> with Enter or click.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-emerald-400">📺</span>
+                  <span className="text-emerald-400">⚡</span>
                   <span>
-                    <strong>HDMI Audio &amp; Live Screen Override:</strong> Route
-                    Scripture narration directly through your HDMI cable &amp; sync
-                    verses across Projector/NDI automatically as chapters play.
+                    <strong>Instant Audio Mode &amp; Next-Chapter Prefetch:</strong>{" "}
+                    100+ languages appear immediately on open with live search,
+                    non-blocking streaming, HDMI audio routing &amp; Cloudflare Edge
+                    cache support.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-cyan-400">⚡</span>
+                  <span className="text-cyan-400">🚀</span>
                   <span>
-                    <strong>Dual-Edition Smart Delta Updates:</strong> Both
-                    Standard GPU (~22 MB) &amp; Lite (~18 MB) keep your local AI
-                    &amp; Bible database vaulted for tiny in-app upgrades.
+                    <strong>Dual-Edition Smart Updates:</strong> Upgrade in-app in{" "}
+                    ~19–24 MB while keeping local AI models &amp; Bible DB vaulted.
                   </span>
                 </li>
               </ul>

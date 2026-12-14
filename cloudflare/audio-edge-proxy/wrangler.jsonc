@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "lifestone-audio-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "vars": {
+    "BIBLE_BRAIN_UPSTREAM": "https://4.dbt.io"
+  }
+}

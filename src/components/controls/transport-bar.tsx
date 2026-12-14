@@ -129,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_1_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_2_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -137,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_1_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_2_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -162,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🔑 v1.3.1 Update: Audio Bible, HDMI Audio & Dual Smart Updates!", {
+        toast("⚡ v1.3.2 Update: Stepped Book Search & Instant Audio Mode!", {
           description:
-            "Enable the baked-in Audio Bible key with one click, sync verses live on HDMI/NDI, route audio over HDMI, and upgrade with ~18–22 MB Smart Deltas!",
+            "Cleaner Book → Chapter → Verse search that waits for full names/abbreviations, plus instant zero-hang Audio Mode streaming & prefetch!",
           action: {
             label: "What's New",
             onClick: () => {
@@ -495,7 +495,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.0 New Features: Motion Video Themes, World Mode & Smart Updates!"
+                    ? "v1.3.2 New Features: Stepped Quick Search & Instant Audio Mode!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -514,7 +514,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.0 New features: Motion Video Themes, World Mode & Smart Updates"
+                      : "v1.3.2 New features: Stepped Quick Search & Instant Audio Mode"
                   }
                 />
               )}

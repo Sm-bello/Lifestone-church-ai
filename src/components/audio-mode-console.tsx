@@ -491,7 +491,7 @@ export function AudioModeConsole() {
                     className="h-6 w-6"
                     disabled={isLoadingLanguages}
                     title="Refresh languages from Bible Brain API"
-                    onClick={() => void useAudioModeStore.getState().loadLanguages()}
+                    onClick={() => void useAudioModeStore.getState().loadLanguages(true)}
                   >
                     <RefreshCwIcon className={cn("size-3", isLoadingLanguages && "animate-spin")} />
                   </Button>

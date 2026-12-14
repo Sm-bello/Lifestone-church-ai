@@ -101,7 +101,9 @@ export interface AudioScriptureProvider {
   readonly id: string
   readonly displayName: string
   isConfigured(): boolean
+  getSeedLanguages?(): AudioLanguageEntry[]
   listLanguages(search?: string): Promise<AudioLanguageEntry[]>
+  searchLanguagesRemote?(query: string): Promise<AudioLanguageEntry[]>
   listBiblesByLanguage(languageCode: string): Promise<AudioBibleSummary[]>
   getBibleDetail(bibleId: string): Promise<AudioBibleDetail>
   getDownloadableFilesets(): Promise<Set<string>>

@@ -1,7 +1,7 @@
 {
   "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Lifestone",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "identifier": "com.lifestone.church",
   "build": {
     "frontendDist": "../build",
@@ -34,7 +34,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'unsafe-eval' 'unsafe-inline' http://localhost:5173 https://localhost https://*.google.com https://*.googleapis.com; style-src 'self' 'unsafe-inline' https://*.googleapis.com; img-src 'self' asset: https://asset.localhost tauri: data: blob: https://*.google.com https://*.googleapis.com https://*.gstatic.com https://*.openstreetmap.org; media-src 'self' asset: https://asset.localhost tauri: blob: https://4.dbt.io https://*.dbt.io https://*.cloudfront.net https://*.bible.is https://*.faithcomesbyhearing.com; font-src 'self' data: https://*.gstatic.com; connect-src ipc: http://ipc.localhost 'self' asset: https://asset.localhost tauri: http://localhost:5173 ws://localhost:5173 https://api.github.com https://github.com https://ipwho.is https://ipapi.co https://lifestone-church-ai.vercel.app https://*.google.com https://*.googleapis.com https://4.dbt.io https://*.dbt.io https://*.cloudfront.net https://*.bible.is https://*.faithcomesbyhearing.com; worker-src 'self' blob:; frame-src 'self' https://maps.google.com https://www.google.com https://*.google.com https://www.openstreetmap.org; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'unsafe-eval' 'unsafe-inline' http://localhost:5173 https://localhost https://*.google.com https://*.googleapis.com; style-src 'self' 'unsafe-inline' https://*.googleapis.com; img-src 'self' asset: https://asset.localhost tauri: data: blob: https://*.google.com https://*.googleapis.com https://*.gstatic.com https://*.openstreetmap.org; media-src 'self' asset: https://asset.localhost tauri: blob: https://4.dbt.io https://*.dbt.io https://*.cloudfront.net https://*.bible.is https://*.faithcomesbyhearing.com; font-src 'self' data: https://*.gstatic.com; connect-src ipc: http://ipc.localhost 'self' asset: https://asset.localhost tauri: http://localhost:5173 ws://localhost:5173 https://api.github.com https://github.com https://ipwho.is https://ipapi.co https://lifestone-church-ai.vercel.app https://*.workers.dev https://*.google.com https://*.googleapis.com https://4.dbt.io https://*.dbt.io https://*.cloudfront.net https://*.bible.is https://*.faithcomesbyhearing.com; worker-src 'self' blob:; frame-src 'self' https://maps.google.com https://www.google.com https://*.google.com https://www.openstreetmap.org; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'"
     }
   },
   "bundle": {

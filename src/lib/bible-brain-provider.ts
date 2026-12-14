@@ -12,6 +12,7 @@ import type {
   AudioVerseItem,
   ScriptDirection,
 } from "@/types/audio-mode"
+import { AUDIO_LANGUAGES_SEED } from "@/data/audio-languages-seed"
 
 export const BIBLE_BRAIN_BASE_URL = "https://4.dbt.io/api"
 export const BIBLE_BRAIN_SOURCE_CREDIT = "Source: Faith Comes By Hearing / Bible Brain" as const
@@ -20,6 +21,9 @@ export const BIBLE_BRAIN_SOURCE_CREDIT = "Source: Faith Comes By Hearing / Bible
 const WINDOW_MS = 5 * 60 * 1000
 const MAX_REQUESTS_PER_WINDOW = 1400
 const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000
+const DEFAULT_REQUEST_TIMEOUT_MS = 12_000
+const FAST_METADATA_TIMEOUT_MS = 3_500
+const CHAPTER_TIMESTAMPS_TIMEOUT_MS = 6_000
 const DEFAULT_ESTIMATED_CHAPTER_BYTES = 2_400_000 // ~2.4 MB typical 3-min 64kbps MP3 chapter
 
 const USFM_TO_BOOK_NUMBER: Record<string, number> = {
@@ -45,6 +49,16 @@ export function resolveBuildTimeBibleBrainKey(): string {
     const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
     const key = env?.BIBLE_BRAIN_API_KEY || env?.VITE_BIBLE_BRAIN_API_KEY || ""
     return key.trim()
+  } catch {
+    return ""
+  }
+}
+
+export function resolveProxyBaseUrl(): string {
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    const url = env?.VITE_BIBLE_BRAIN_PROXY_URL || ""
+    return url.trim().replace(/\/+$/, "")
   } catch {
     return ""
   }
@@ -165,6 +179,7 @@ interface CacheBucket<T> {
 export interface BibleBrainProviderOptions {
   getApiKey?: () => string
   baseUrl?: string
+  proxyBaseUrl?: string
   fetchFn?: typeof fetch
   sleepFn?: (ms: number) => Promise<void>
   maxRetries?: number
@@ -177,6 +192,7 @@ export class BibleBrainProvider implements AudioScriptureProvider {
 
   private readonly getKeyFn: () => string
   private readonly baseUrl: string
+  private readonly proxyBaseUrl: string
   private readonly fetchFn: typeof fetch
   private readonly sleepFn: (ms: number) => Promise<void>
   private readonly maxRetries: number
@@ -189,13 +205,15 @@ export class BibleBrainProvider implements AudioScriptureProvider {
   private bibleDetailCache = new Map<string, CacheBucket<AudioBibleDetail>>()
   private copyrightCache = new Map<string, CacheBucket<AudioCopyrightInfo>>()
   private downloadableSetCache: CacheBucket<Set<string>> | null = null
-  private timedFilesetsCache: CacheBucket<Set<string>> | null = null
   /** Offline-permitted chapter cache ONLY for filesets present in /download/list */
   private permittedOfflineCache = new Map<string, AudioChapterBundle>()
+  /** Ephemeral in-memory playback buffer (strictly cleared on Audio Mode OFF; never written to disk) */
+  private sessionChapterBuffer = new Map<string, AudioChapterBundle>()
 
   constructor(options: BibleBrainProviderOptions = {}) {
     this.getKeyFn = options.getApiKey ?? resolveBuildTimeBibleBrainKey
     this.baseUrl = (options.baseUrl ?? BIBLE_BRAIN_BASE_URL).replace(/\/+$/, "")
+    this.proxyBaseUrl = (options.proxyBaseUrl ?? resolveProxyBaseUrl()).replace(/\/+$/, "")
     this.fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init))
     this.sleepFn =
       options.sleepFn ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
@@ -208,7 +226,11 @@ export class BibleBrainProvider implements AudioScriptureProvider {
   }
 
   public isConfigured(): boolean {
-    return this.getApiKey().length > 0
+    return this.getApiKey().length > 0 || this.proxyBaseUrl.length > 0
+  }
+
+  public getSeedLanguages(): AudioLanguageEntry[] {
+    return AUDIO_LANGUAGES_SEED
   }
 
   public clearMemoryCaches(): void {
@@ -218,8 +240,8 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     this.bibleDetailCache.clear()
     this.copyrightCache.clear()
     this.downloadableSetCache = null
-    this.timedFilesetsCache = null
     this.permittedOfflineCache.clear()
+    this.sessionChapterBuffer.clear()
   }
 
   private async enforceRateWindow(): Promise<void> {
@@ -235,24 +257,56 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     this.requestTimestamps.push(Date.now())
   }
 
+  private async fetchWithTimeout(
+    targetUrl: string,
+    timeoutMs: number
+  ): Promise<Response> {
+    if (timeoutMs <= 0 || typeof AbortController === "undefined") {
+      return this.fetchFn(targetUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      })
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      return await this.fetchFn(targetUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   private async requestJson<T>(
     path: string,
-    params: Record<string, string | number | undefined> = {}
+    params: Record<string, string | number | undefined> = {},
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS
   ): Promise<T> {
+    const cleanPath = path.startsWith("/") ? path : `/${path}`
     const key = this.getApiKey()
-    if (!key) {
+    if (!key && !this.proxyBaseUrl) {
       throw new Error("Bible Brain API key is not configured.")
     }
 
-    const url = new URL(`${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`)
-    url.searchParams.set("v", "4")
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== "") {
-        url.searchParams.set(k, String(v))
+    const buildUrl = (root: string, includeKey: boolean): URL => {
+      const u = new URL(`${root}${cleanPath}`)
+      u.searchParams.set("v", "4")
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== "") {
+          u.searchParams.set(k, String(v))
+        }
       }
+      if (includeKey && key) {
+        u.searchParams.set("key", key)
+      }
+      return u
     }
-    const dedupKey = url.toString()
-    url.searchParams.set("key", key)
+
+    const dedupUrl = buildUrl(this.baseUrl, false)
+    const dedupKey = dedupUrl.toString()
 
     const existing = this.inflight.get(dedupKey)
     if (existing) {
@@ -260,13 +314,30 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     }
 
     const run = (async (): Promise<T> => {
+      // Phase 2 fast path: edge metadata cache proxy (omits client key in URL)
+      if (this.proxyBaseUrl) {
+        const proxyRoot = this.proxyBaseUrl.endsWith("/api")
+          ? this.proxyBaseUrl
+          : `${this.proxyBaseUrl}/api`
+        const proxyUrl = buildUrl(proxyRoot, false)
+        try {
+          const proxyRes = await this.fetchWithTimeout(proxyUrl.toString(), timeoutMs)
+          if (proxyRes.ok) {
+            return (await proxyRes.json()) as T
+          }
+        } catch {
+          // Fall through cleanly to direct Bible Brain API if edge proxy is unreachable
+        }
+        if (!key) {
+          throw new Error(`Bible Brain edge proxy unavailable on ${cleanPath}`)
+        }
+      }
+
+      const directUrl = buildUrl(this.baseUrl, true)
       let attempt = 0
       while (true) {
         await this.enforceRateWindow()
-        const response = await this.fetchFn(url.toString(), {
-          method: "GET",
-          headers: { Accept: "application/json" },
-        })
+        const response = await this.fetchWithTimeout(directUrl.toString(), timeoutMs)
 
         if (response.status === 429) {
           if (attempt >= this.maxRetries) {
@@ -286,7 +357,7 @@ export class BibleBrainProvider implements AudioScriptureProvider {
         }
 
         if (!response.ok) {
-          throw new Error(`Bible Brain API error (HTTP ${response.status}) on ${path}`)
+          throw new Error(`Bible Brain API error (HTTP ${response.status}) on ${cleanPath}`)
         }
 
         return (await response.json()) as T
@@ -309,29 +380,21 @@ export class BibleBrainProvider implements AudioScriptureProvider {
 
     const ids = new Set<string>()
     try {
-      let page = 1
-      const maxPages = 5
-      while (page <= maxPages) {
-        const res = await this.requestJson<{
-          data?: Array<Record<string, unknown>>
-          meta?: { pagination?: { total_pages?: number; current_page?: number } }
-        }>("/download/list", { limit: 500, page })
+      // Single bounded page with tight 3.5s timeout (never block browsing for 35s across 5 pages)
+      const res = await this.requestJson<{
+        data?: Array<Record<string, unknown>>
+      }>("/download/list", { limit: 500, page: 1 }, FAST_METADATA_TIMEOUT_MS)
 
-        for (const item of res.data ?? []) {
-          const id =
-            (typeof item.id === "string" && item.id) ||
-            (typeof item.fileset_id === "string" && item.fileset_id) ||
-            (typeof item.asset_id === "string" && item.asset_id) ||
-            ""
-          if (id) ids.add(id.trim().toUpperCase())
-        }
-
-        const totalPages = res.meta?.pagination?.total_pages ?? 1
-        if (page >= totalPages || (res.data?.length ?? 0) === 0) break
-        page += 1
+      for (const item of res.data ?? []) {
+        const id =
+          (typeof item.id === "string" && item.id) ||
+          (typeof item.fileset_id === "string" && item.fileset_id) ||
+          (typeof item.asset_id === "string" && item.asset_id) ||
+          ""
+        if (id) ids.add(id.trim().toUpperCase())
       }
     } catch {
-      // Non-fatal: if key has no offline download list entitlement, treat all filesets as stream-only.
+      // Non-fatal: treat as stream-only when /download/list is unavailable or times out.
     }
 
     this.downloadableSetCache = {
@@ -342,33 +405,27 @@ export class BibleBrainProvider implements AudioScriptureProvider {
   }
 
   private async getTimedFilesets(): Promise<Set<string>> {
-    const now = Date.now()
-    if (this.timedFilesetsCache && this.timedFilesetsCache.expiresAt > now) {
-      return this.timedFilesetsCache.value
-    }
+    // Never crawl global GET /timestamps (350s upstream hang): isMainMp3DaFileset()
+    // identifies timed MP3 DA filesets in 0 ms and chapter timestamps load lazily.
+    return new Set<string>()
+  }
 
-    const ids = new Set<string>()
-    try {
-      const res = await this.requestJson<
-        Array<Record<string, unknown>> | { data?: Array<Record<string, unknown>> }
-      >("/timestamps")
-      const rows = Array.isArray(res) ? res : res.data ?? []
-      for (const row of rows) {
-        const fsId =
-          (typeof row.fileset_id === "string" && row.fileset_id) ||
-          (typeof row.id === "string" && row.id) ||
-          ""
-        if (fsId) ids.add(fsId.trim().toUpperCase())
-      }
-    } catch {
-      // Non-fatal: fall back to main MP3 DA heuristic + live /timestamps/{fileset}/{book}/{chapter} check
+  private parseLanguageRows(
+    rows: Array<Record<string, unknown>>,
+    into: Map<string, AudioLanguageEntry>
+  ): void {
+    for (const item of rows) {
+      const code = typeof item.iso === "string" ? item.iso.trim().toLowerCase() : ""
+      if (!code) continue
+      const name =
+        (typeof item.name === "string" && item.name.trim()) || code.toUpperCase()
+      const autonym =
+        (typeof item.autonym === "string" && item.autonym.trim()) || name
+      const biblesCount =
+        typeof item.bibles === "number" ? item.bibles : undefined
+      if (biblesCount !== undefined && biblesCount <= 0) continue
+      into.set(code, { code, name, autonym, biblesCount })
     }
-
-    this.timedFilesetsCache = {
-      expiresAt: now + CATALOG_CACHE_TTL_MS,
-      value: ids,
-    }
-    return ids
   }
 
   public async listLanguages(search?: string): Promise<AudioLanguageEntry[]> {
@@ -379,31 +436,12 @@ export class BibleBrainProvider implements AudioScriptureProvider {
       allLanguages = this.languagesCache.value
     } else {
       const byIso = new Map<string, AudioLanguageEntry>()
-      let page = 1
-      const maxPages = 6
-      while (page <= maxPages) {
-        const res = await this.requestJson<{
-          data?: Array<Record<string, unknown>>
-          meta?: { pagination?: { total_pages?: number } }
-        }>("/languages", { limit: 500, page })
+      // Single page fetch (capped at 1 page so opening never waits 2+ minutes across 18 pages)
+      const res = await this.requestJson<{
+        data?: Array<Record<string, unknown>>
+      }>("/languages", { limit: 500, page: 1 }, DEFAULT_REQUEST_TIMEOUT_MS)
 
-        for (const item of res.data ?? []) {
-          const code = typeof item.iso === "string" ? item.iso.trim().toLowerCase() : ""
-          if (!code) continue
-          const name =
-            (typeof item.name === "string" && item.name.trim()) || code.toUpperCase()
-          const autonym =
-            (typeof item.autonym === "string" && item.autonym.trim()) || name
-          const biblesCount =
-            typeof item.bibles === "number" ? item.bibles : undefined
-          if (biblesCount !== undefined && biblesCount <= 0) continue
-          byIso.set(code, { code, name, autonym, biblesCount })
-        }
-
-        const totalPages = res.meta?.pagination?.total_pages ?? 1
-        if (page >= totalPages || (res.data?.length ?? 0) === 0) break
-        page += 1
-      }
+      this.parseLanguageRows(res.data ?? [], byIso)
 
       allLanguages = Array.from(byIso.values()).sort((a, b) =>
         a.name.localeCompare(b.name)
@@ -422,6 +460,18 @@ export class BibleBrainProvider implements AudioScriptureProvider {
         l.name.toLowerCase().includes(q) ||
         l.autonym.toLowerCase().includes(q)
     )
+  }
+
+  public async searchLanguagesRemote(query: string): Promise<AudioLanguageEntry[]> {
+    const clean = query.trim()
+    if (clean.length < 2) return []
+    const res = await this.requestJson<{
+      data?: Array<Record<string, unknown>>
+    }>(`/languages/search/${encodeURIComponent(clean)}`, {}, 8_000)
+
+    const byIso = new Map<string, AudioLanguageEntry>()
+    this.parseLanguageRows(res.data ?? [], byIso)
+    return Array.from(byIso.values()).sort((a, b) => a.name.localeCompare(b.name))
   }
 
   private parseBibleSummary(
@@ -575,33 +625,38 @@ export class BibleBrainProvider implements AudioScriptureProvider {
       return cached.value
     }
 
-    const [downloadableSet, timedSet] = await Promise.all([
+    const [downloadableSet, timedSet, firstPage] = await Promise.all([
       this.getDownloadableFilesets(),
       this.getTimedFilesets(),
-    ])
-
-    const results: AudioBibleSummary[] = []
-    let page = 1
-    const maxPages = 4
-
-    while (page <= maxPages) {
-      const res = await this.requestJson<{
+      this.requestJson<{
         data?: Array<Record<string, unknown>>
         meta?: { pagination?: { total_pages?: number } }
       }>("/bibles", {
         language_code: iso,
         limit: 100,
-        page,
-      })
+        page: 1,
+      }),
+    ])
 
-      for (const raw of res.data ?? []) {
+    const results: AudioBibleSummary[] = []
+    for (const raw of firstPage.data ?? []) {
+      const parsed = this.parseBibleSummary(raw, downloadableSet, timedSet, iso)
+      if (parsed) results.push(parsed)
+    }
+
+    const totalPages = Math.min(2, firstPage.meta?.pagination?.total_pages ?? 1)
+    if (totalPages > 1 && (firstPage.data?.length ?? 0) > 0) {
+      const nextPage = await this.requestJson<{
+        data?: Array<Record<string, unknown>>
+      }>("/bibles", {
+        language_code: iso,
+        limit: 100,
+        page: 2,
+      }).catch(() => ({ data: [] }))
+      for (const raw of nextPage.data ?? []) {
         const parsed = this.parseBibleSummary(raw, downloadableSet, timedSet, iso)
         if (parsed) results.push(parsed)
       }
-
-      const totalPages = res.meta?.pagination?.total_pages ?? 1
-      if (page >= totalPages || (res.data?.length ?? 0) === 0) break
-      page += 1
     }
 
     // Prioritize Text+Audio + Timed first so users immediately see the richest autonomous Bibles
@@ -697,10 +752,14 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     chapter: number
   ): Promise<AudioChapterBundle> {
     const cleanBookId = bookId.trim().toUpperCase()
-    const offlineKey = `${bible.id}:${cleanBookId}:${chapter}`
-    const cachedOffline = this.permittedOfflineCache.get(offlineKey)
+    const cacheKey = `${bible.id}:${cleanBookId}:${chapter}`
+    const cachedOffline = this.permittedOfflineCache.get(cacheKey)
     if (cachedOffline) {
       return cachedOffline
+    }
+    const cachedSession = this.sessionChapterBuffer.get(cacheKey)
+    if (cachedSession) {
+      return cachedSession
     }
 
     const [downloadableSet, timedSet] = await Promise.all([
@@ -723,17 +782,23 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     const [textResult, audioResult, timestampsResult] = await Promise.all([
       textFs
         ? this.requestJson<{ data?: Array<Record<string, unknown>> }>(
-            `/bibles/filesets/${encodeURIComponent(textFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`
+            `/bibles/filesets/${encodeURIComponent(textFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
+            {},
+            DEFAULT_REQUEST_TIMEOUT_MS
           ).catch(catchMissing404Only)
         : Promise.resolve({ data: [] }),
       audioFs
         ? this.requestJson<{ data?: Array<Record<string, unknown>> }>(
-            `/bibles/filesets/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`
+            `/bibles/filesets/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
+            {},
+            DEFAULT_REQUEST_TIMEOUT_MS
           ).catch(catchMissing404Only)
         : Promise.resolve({ data: [] }),
       audioFs && isMainMp3DaFileset(audioFs)
         ? this.requestJson<{ data?: Array<Record<string, unknown>> }>(
-            `/timestamps/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`
+            `/timestamps/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
+            {},
+            CHAPTER_TIMESTAMPS_TIMEOUT_MS
           ).catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] }),
     ])
@@ -832,9 +897,16 @@ export class BibleBrainProvider implements AudioScriptureProvider {
       canPersistOffline,
     }
 
-    // Rule 9: ONLY cache chapter content if permitted in /download/list
+    // Rule 9: ONLY persist/retain offline if permitted in /download/list;
+    // otherwise keep only a short ephemeral in-memory buffer cleared on Audio Mode OFF.
     if (canPersistOffline) {
-      this.permittedOfflineCache.set(offlineKey, bundle)
+      this.permittedOfflineCache.set(cacheKey, bundle)
+    } else {
+      if (this.sessionChapterBuffer.size >= 4) {
+        const oldestKey = this.sessionChapterBuffer.keys().next().value
+        if (oldestKey) this.sessionChapterBuffer.delete(oldestKey)
+      }
+      this.sessionChapterBuffer.set(cacheKey, bundle)
     }
 
     return bundle

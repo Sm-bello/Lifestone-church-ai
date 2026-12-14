@@ -602,4 +602,80 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
     expect(ch3?.reference).toBe("John 3:16 (ENGKJV)")
     expect(ch3?.segments[0]?.text).toBe("For God so loved the world.")
   })
+
+  it("populates seeded language directory immediately on Audio Mode ON even if remote /languages times out, and wipes ephemeral next-chapter prefetch on OFF", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input)).pathname
+      if (p.endsWith("/languages")) {
+        throw new Error("Upstream timeout")
+      }
+      if (p.endsWith("/download/list")) {
+        return jsonResponse({ data: [] })
+      }
+      if (p.endsWith("/bibles/HAUBSB")) {
+        return jsonResponse({
+          data: {
+            abbr: "HAUBSB",
+            name: "Hausa Bible",
+            iso: "hau",
+            alphabet: { script: "Latn", direction: "ltr" },
+            filesets: {
+              "dbp-prod": [
+                { id: "HAUBSB_ET", type: "text_plain", size: "NT" },
+                { id: "HAUBSB_DA", type: "audio", size: "NT", codec: "mp3" },
+              ],
+            },
+            books: [{ book_id: "JHN", name: "Yohanna", chapters: [1, 2], testament: "NT" }],
+          },
+        })
+      }
+      if (p.endsWith("/copyright")) return jsonResponse({ data: [] })
+      if (p.includes("/timestamps/")) {
+        throw new Error("Timestamps endpoint timed out")
+      }
+      if (p.endsWith("/HAUBSB_ET/JHN/1")) {
+        return jsonResponse({ data: [{ verse_start: 1, verse_text: "Farko akwai Kalma." }] })
+      }
+      if (p.endsWith("/HAUBSB_DA/JHN/1")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/HAU_JHN_1.mp3" }] })
+      }
+      if (p.endsWith("/HAUBSB_ET/JHN/2")) {
+        return jsonResponse({ data: [{ verse_start: 1, verse_text: "A rana ta uku..." }] })
+      }
+      if (p.endsWith("/HAUBSB_DA/JHN/2")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/HAU_JHN_2.mp3" }] })
+      }
+      return jsonResponse({ data: [] })
+    })
+
+    const provider = new BibleBrainProvider({
+      getApiKey: () => "test-key",
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+    setAudioScriptureProvider(provider)
+
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    // Seeded directory stays immediately usable despite /languages error!
+    expect(useAudioModeStore.getState().languages.length).toBeGreaterThan(50)
+    expect(useAudioModeStore.getState().languages.some((l) => l.code === "hau")).toBe(true)
+    expect(useAudioModeStore.getState().errorMessage).toBeNull()
+
+    // Select Bible -> chapter 1 loads cleanly even though /timestamps failed, and playback prefetches chapter 2
+    await useAudioModeStore.getState().selectBible("HAUBSB")
+    await useAudioModeStore.getState().confirmDataWarningAndPlay()
+    expect(useAudioModeStore.getState().chapterBundle?.timestamps).toEqual([])
+    expect(useAudioModeStore.getState().chapterBundle?.verses[0]?.text).toBe(
+      "Farko akwai Kalma."
+    )
+
+    // Allow background prefetch microtasks to settle
+    await new Promise((r) => setTimeout(r, 25))
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/JHN/2"))
+    ).toBe(true)
+
+    // Turning Audio Mode OFF wipes ephemeral chapter buffer
+    await useAudioModeStore.getState().toggleAudioMode(false)
+    expect(useAudioModeStore.getState().chapterBundle).toBeNull()
+  })
 })

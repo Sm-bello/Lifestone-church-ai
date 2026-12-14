@@ -20,6 +20,60 @@ import { useSettingsStore } from "./settings-store"
 import { useBroadcastStore } from "./broadcast-store"
 
 const STORE_FILE = "audio-mode.json"
+const LANGUAGE_CACHE_FILE = "audio-catalog-cache.json"
+const LANGUAGE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+let languageSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+function mergeLanguageLists(
+  base: AudioLanguageEntry[],
+  incoming: AudioLanguageEntry[]
+): AudioLanguageEntry[] {
+  const map = new Map<string, AudioLanguageEntry>()
+  for (const l of base) {
+    if (l.code) map.set(l.code.toLowerCase(), l)
+  }
+  for (const l of incoming) {
+    if (l.code) {
+      const code = l.code.toLowerCase()
+      const prev = map.get(code)
+      map.set(code, {
+        code,
+        name: l.name || prev?.name || code.toUpperCase(),
+        autonym: l.autonym || prev?.autonym || l.name || code.toUpperCase(),
+        biblesCount: l.biblesCount ?? prev?.biblesCount,
+      })
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function loadCachedLanguageDirectory(): Promise<AudioLanguageEntry[] | null> {
+  try {
+    const store = await load(LANGUAGE_CACHE_FILE, { autoSave: false })
+    const savedAt = await store.get<number>("savedAt")
+    const entries = await store.get<AudioLanguageEntry[]>("languages")
+    if (!Array.isArray(entries) || entries.length === 0) return null
+    if (typeof savedAt === "number" && Date.now() - savedAt > LANGUAGE_CACHE_TTL_MS) {
+      return null
+    }
+    return entries
+  } catch {
+    return null
+  }
+}
+
+async function saveCachedLanguageDirectory(languages: AudioLanguageEntry[]): Promise<void> {
+  try {
+    if (languages.length === 0) return
+    const store = await load(LANGUAGE_CACHE_FILE, { autoSave: false })
+    await store.set("savedAt", Date.now())
+    await store.set("languages", languages)
+    await store.save()
+  } catch {
+    // Non-fatal outside Tauri runtime
+  }
+}
 
 interface PersistedAudioPrefs {
   hasAcknowledgedDataWarning: boolean
@@ -131,7 +185,8 @@ export interface AudioModeState {
   setOverrideLiveScreen: (override: boolean) => void
   setLanguageSearch: (q: string) => void
   toggleAudioMode: (force?: boolean) => Promise<void>
-  loadLanguages: () => Promise<void>
+  loadLanguages: (forceSpinner?: boolean) => Promise<void>
+  prefetchNextChapter: () => void
   selectLanguage: (languageCode: string) => Promise<void>
   selectBible: (bibleId: string) => Promise<void>
   loadChapter: (
@@ -247,7 +302,35 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
   },
 
-  setLanguageSearch: (languageSearch) => set({ languageSearch }),
+  setLanguageSearch: (languageSearch) => {
+    set({ languageSearch })
+    const clean = languageSearch.trim()
+    if (languageSearchDebounceTimer) {
+      clearTimeout(languageSearchDebounceTimer)
+      languageSearchDebounceTimer = null
+    }
+    if (
+      clean.length >= 2 &&
+      get().enabled &&
+      activeProvider.isConfigured() &&
+      activeProvider.searchLanguagesRemote
+    ) {
+      const searchFn = activeProvider.searchLanguagesRemote.bind(activeProvider)
+      languageSearchDebounceTimer = setTimeout(() => {
+        void searchFn(clean)
+          .then((remote) => {
+            if (remote.length > 0 && get().enabled) {
+              const merged = mergeLanguageLists(get().languages, remote)
+              set({ languages: merged })
+              void saveCachedLanguageDirectory(merged)
+            }
+          })
+          .catch(() => {
+            // Keep existing instant local search on transient network hiccups
+          })
+      }, 350)
+    }
+  },
 
   deriveCurrentVerseRenderData: () => {
     const s = get()
@@ -310,7 +393,12 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     const nextEnabled = typeof force === "boolean" ? force : !s.enabled
 
     if (!nextEnabled) {
-      // Cleanly stop streaming audio and clear non-downloadable buffers
+      // Cleanly stop streaming audio and wipe ephemeral non-downloadable buffers
+      if (languageSearchDebounceTimer) {
+        clearTimeout(languageSearchDebounceTimer)
+        languageSearchDebounceTimer = null
+      }
+      activeProvider.clearMemoryCaches()
       set({
         enabled: false,
         isConsoleOpen: false,
@@ -327,12 +415,19 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
 
     const prefs = await loadAudioPrefs()
-    set({
+    const seedLangs = activeProvider.isConfigured()
+      ? activeProvider.getSeedLanguages?.() ?? []
+      : []
+
+    set((curr) => ({
       enabled: true,
       isConsoleOpen: true,
       isPlaying: false, // Rule 8: NEVER auto-start audio
       pendingPlayConfirmation: false,
       errorMessage: null,
+      ...(curr.languages.length === 0 && seedLangs.length > 0
+        ? { languages: mergeLanguageLists([], seedLangs) }
+        : {}),
       ...(prefs
         ? {
             hasAcknowledgedDataWarning: prefs.hasAcknowledgedDataWarning,
@@ -341,26 +436,74 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
             overrideLiveScreen: prefs.overrideLiveScreen,
           }
         : {}),
-    })
+    }))
 
-    if (activeProvider.isConfigured() && get().languages.length === 0) {
-      await get().loadLanguages()
+    if (activeProvider.isConfigured()) {
+      void loadCachedLanguageDirectory().then((cached) => {
+        if (cached && cached.length > 0 && get().enabled) {
+          set((curr) => ({ languages: mergeLanguageLists(curr.languages, cached) }))
+        }
+      })
+      if (get().languages.length <= seedLangs.length) {
+        await get().loadLanguages(false)
+      }
     }
   },
 
-  loadLanguages: async () => {
+  loadLanguages: async (forceSpinner = false) => {
     if (!get().enabled) return
     if (!activeProvider.isConfigured()) {
       set({ languages: [], errorMessage: null })
       return
     }
-    set({ isLoadingLanguages: true, errorMessage: null })
+    const hadLanguagesBefore = get().languages.length > 0
+    if (forceSpinner || !hadLanguagesBefore) {
+      set({ isLoadingLanguages: true, errorMessage: null })
+    }
     try {
-      const languages = await activeProvider.listLanguages()
-      set({ languages, isLoadingLanguages: false, isOfflineDrop: false })
+      const remoteLanguages = await activeProvider.listLanguages()
+      const merged =
+        remoteLanguages.length > 0
+          ? mergeLanguageLists(get().languages, remoteLanguages)
+          : get().languages
+      set({ languages: merged, isLoadingLanguages: false, isOfflineDrop: false })
+      if (merged.length > 0) {
+        void saveCachedLanguageDirectory(merged)
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      set({ isLoadingLanguages: false, errorMessage: msg })
+      set({
+        isLoadingLanguages: false,
+        // Keep seeded/cached languages usable instead of showing a blocking error
+        errorMessage: hadLanguagesBefore ? null : msg,
+      })
+    }
+  },
+
+  prefetchNextChapter: () => {
+    const s = get()
+    if (!s.enabled || !s.selectedBible || !s.selectedBookId) return
+    const books = s.selectedBible.books
+    const bIdx = books.findIndex((b) => b.bookId === s.selectedBookId)
+    if (bIdx === -1) return
+
+    const curBook = books[bIdx]
+    const cIdx = curBook.chapters.indexOf(s.selectedChapter)
+    let nextBookId: string | null = null
+    let nextChap: number | null = null
+    if (cIdx !== -1 && cIdx + 1 < curBook.chapters.length) {
+      nextBookId = curBook.bookId
+      nextChap = curBook.chapters[cIdx + 1]
+    } else if (bIdx + 1 < books.length) {
+      nextBookId = books[bIdx + 1].bookId
+      nextChap = books[bIdx + 1].chapters[0] ?? 1
+    }
+    if (nextBookId && nextChap) {
+      void activeProvider
+        .getChapterBundle(s.selectedBible, nextBookId, nextChap)
+        .catch(() => {
+          // Best-effort silent prefetch
+        })
     }
   },
 
@@ -393,24 +536,32 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     })
     try {
       const detail = await activeProvider.getBibleDetail(bibleId)
-      const copyright = await activeProvider.getCopyright(detail).catch(
-        (): AudioCopyrightInfo => ({
-          bibleId: detail.id,
-          filesetIds: [],
-          copyrightText: `${detail.name} (${detail.abbreviation})`,
-          sourceAttribution: BIBLE_BRAIN_SOURCE_CREDIT,
-        })
-      )
+      const fallbackCopyright: AudioCopyrightInfo = {
+        bibleId: detail.id,
+        filesetIds: [],
+        copyrightText: `${detail.name} (${detail.abbreviation})`,
+        sourceAttribution: BIBLE_BRAIN_SOURCE_CREDIT,
+      }
       const firstBook = detail.books[0] ?? null
       const firstChapter = firstBook?.chapters[0] ?? 1
 
       set({
         selectedBible: detail,
-        copyright,
+        copyright: fallbackCopyright,
         selectedBookId: firstBook?.bookId ?? null,
         selectedChapter: firstChapter,
         isOfflineDrop: false,
       })
+
+      // Fetch full copyright attribution in background so chapter playback never waits 20s on it
+      void activeProvider
+        .getCopyright(detail)
+        .then((cr) => {
+          if (get().selectedBible?.id === detail.id) {
+            set({ copyright: cr })
+          }
+        })
+        .catch(() => {})
 
       if (firstBook) {
         await get().loadChapter(firstBook.bookId, firstChapter, { autoPlay: false })
@@ -455,6 +606,9 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
         set({ lastProjectedVerse: rendered })
       }
       syncAudioVerseToBroadcastIfActive(Boolean(shouldAutoPlay && bundle.audioUrl))
+      if (shouldAutoPlay && bundle.audioUrl) {
+        get().prefetchNextChapter()
+      }
     } catch (err) {
       // Network drop mid-service fallback: keep current text on screen, stop audio quietly
       get().handleNetworkDrop(err instanceof Error ? err.message : String(err))
@@ -475,6 +629,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
     set({ isPlaying: true, pendingPlayConfirmation: false, isOfflineDrop: false })
     syncAudioVerseToBroadcastIfActive(true)
+    get().prefetchNextChapter()
   },
 
   confirmDataWarningAndPlay: async () => {
@@ -492,6 +647,9 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       overrideLiveScreen: s.overrideLiveScreen,
     })
     syncAudioVerseToBroadcastIfActive(Boolean(s.chapterBundle?.audioUrl))
+    if (s.chapterBundle?.audioUrl) {
+      get().prefetchNextChapter()
+    }
   },
 
   cancelPlayConfirmation: () => set({ pendingPlayConfirmation: false, isPlaying: false }),

@@ -113,8 +113,8 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Audio Bible Key, HDMI Audio Routing & Dual Smart Updates'
-          releaseBody: '🎧 New in v__VERSION__: One-click Allow Key for Audio Bible (with Internet reminder), automatic Live Display Override during chapter playback, direct HDMI Cable Audio Output selector, Motion Video Theme Backgrounds, and Dual-Edition Smart In-App Delta Updates (~22 MB vs 317 MB Standard / ~18 MB vs 47 MB Lite).'
+          releaseName: 'Lifestone v__VERSION__ — Stepped Quick Search, Instant Audio Mode & Dual Smart Updates'
+          releaseBody: '⚡ New in v__VERSION__: Non-interrupting 3-step Book → Chapter → Verse search, instant zero-hang Audio Mode with next-chapter prefetch & Cloudflare Edge cache support, HDMI Cable Audio routing, Live Display Override, and ~19–24 MB Dual-Edition Smart Updates.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
