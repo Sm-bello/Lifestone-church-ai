@@ -62,6 +62,73 @@ pub struct SmartUpdateProgressPayload {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartUpdateDiskStateDto {
+    pub status: &'static str, // "ready-to-install" | "paused" | "idle"
+    pub installer_path: Option<String>,
+    pub downloaded_bytes: u64,
+}
+
+/// Strip Windows extended-length verbatim path prefixes (`\\?\C:\...` or `\\?\UNC\...`)
+/// produced by `std::fs::canonicalize()` so Windows Shell / NSIS installers never reject the path.
+pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(unc_tail) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc_tail}"))
+    } else if let Some(drive_tail) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(drive_tail)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn parse_semver_tuple(ver: &str) -> Option<(u32, u32, u32)> {
+    let trimmed = ver.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    let patch = parts.next()?.parse::<u32>().ok()?;
+    Some((major, minor, patch))
+}
+
+fn extract_semver_from_asset_name(filename: &str) -> Option<(u32, u32, u32)> {
+    // Matches `Lifestone_1.3.4_x64-smart-update.exe` and `Lifestone.Lite_1.3.4_x64-setup.exe`
+    filename.split('_').find_map(parse_semver_tuple)
+}
+
+fn cleanup_installed_smart_updates(app: &AppHandle) {
+    let Some(current_ver) = parse_semver_tuple(env!("CARGO_PKG_VERSION")) else {
+        return;
+    };
+    let Ok(updates_dir) = smart_updates_dir(app) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(&updates_dir) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case("apply-smart-update.ps1") {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        if let Some(pkg_ver) = extract_semver_from_asset_name(name) {
+            if pkg_ver <= current_ver {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
 /// Persistent root outside `$INSTDIR` so vaulted AI models and downloaded smart updates
 /// survive NSIS uninstallation/replacement of `%LOCALAPPDATA%\Lifestone`.
 pub fn persistent_local_root(app: &AppHandle) -> Result<PathBuf, String> {
@@ -328,6 +395,7 @@ fn inspect_vault_status(app: &AppHandle) -> (bool, u64) {
 
 #[tauri::command]
 pub fn get_build_edition(app: AppHandle) -> BuildEditionDto {
+    cleanup_installed_smart_updates(&app);
     let (ai_vault_ready, ai_vault_saved_bytes) = inspect_vault_status(&app);
     let (bible_vault_ready, bible_vault_saved_bytes) = inspect_bible_vault_status(&app);
     let platform = if cfg!(target_os = "windows") {
@@ -440,7 +508,9 @@ pub async fn start_smart_update_download(
     // If final installer already exists and passes verification, reuse immediately (0 extra MB!)
     if final_path.is_file() && verify_downloaded_installer(&final_path, expected_size).is_ok() {
         let len = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
-        let final_str = final_path.to_string_lossy().into_owned();
+        let final_str = strip_windows_verbatim_prefix(&final_path)
+            .to_string_lossy()
+            .into_owned();
         let _ = app.emit(
             EVENT_UPDATER_PROGRESS,
             SmartUpdateProgressPayload {
@@ -653,7 +723,9 @@ pub async fn start_smart_update_download(
     fs::rename(&part_path, &final_path)
         .map_err(|e| format!("Failed finalizing update installer: {e}"))?;
 
-    let final_str = final_path.to_string_lossy().into_owned();
+    let final_str = strip_windows_verbatim_prefix(&final_path)
+        .to_string_lossy()
+        .into_owned();
     let _ = app.emit(
         EVENT_UPDATER_PROGRESS,
         SmartUpdateProgressPayload {
@@ -669,6 +741,54 @@ pub async fn start_smart_update_download(
     );
 
     Ok(final_str)
+}
+
+/// Inspect `%LOCALAPPDATA%\com.lifestone.church\smart_updates` so an already-downloaded
+/// (or partially downloaded `.part`) Smart Update package is immediately recognized
+/// across app restarts without asking the user to download it again.
+#[tauri::command]
+pub fn get_smart_update_disk_state(
+    app: AppHandle,
+    asset_name: String,
+    expected_size: Option<u64>,
+) -> Result<SmartUpdateDiskStateDto, String> {
+    let safe_name = sanitize_asset_filename(&asset_name)?;
+    let updates_dir = smart_updates_dir(&app)?;
+    let final_path = updates_dir.join(&safe_name);
+
+    if final_path.is_file() && verify_downloaded_installer(&final_path, expected_size).is_ok() {
+        let len = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+        let clean = strip_windows_verbatim_prefix(&final_path)
+            .to_string_lossy()
+            .into_owned();
+        return Ok(SmartUpdateDiskStateDto {
+            status: "ready-to-install",
+            installer_path: Some(clean),
+            downloaded_bytes: len,
+        });
+    }
+
+    let part_path = updates_dir.join(format!("{safe_name}.part"));
+    if let Ok(meta) = fs::metadata(&part_path) {
+        if meta.is_file() && meta.len() > 0 {
+            let valid_partial = expected_size
+                .map(|exp| exp == 0 || meta.len() <= exp)
+                .unwrap_or(true);
+            if valid_partial {
+                return Ok(SmartUpdateDiskStateDto {
+                    status: "paused",
+                    installer_path: None,
+                    downloaded_bytes: meta.len(),
+                });
+            }
+        }
+    }
+
+    Ok(SmartUpdateDiskStateDto {
+        status: "idle",
+        installer_path: None,
+        downloaded_bytes: 0,
+    })
 }
 
 #[tauri::command]
@@ -719,56 +839,48 @@ pub fn apply_smart_update(app: AppHandle, installer_path: String) -> Result<(), 
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        use std::process::Stdio;
 
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Failed resolving current executable path: {e}"))?;
-        let installer_str = canon_target.to_string_lossy().into_owned();
-        let exe_str = current_exe.to_string_lossy().into_owned();
+        // Strip `\\?\` extended-length device prefix from `canonicalize()` so Windows CreateProcess /
+        // ShellExecute and NSIS never reject the path, and launch the visible interactive Windows
+        // NSIS Setup Wizard (`/UPDATE` preserves existing `$INSTDIR` vaults & app data while showing
+        // Welcome -> Next -> Install -> Finish [x] Run Lifestone).
+        let clean_dir = strip_windows_verbatim_prefix(&canon_dir);
+        let clean_target = strip_windows_verbatim_prefix(&canon_target);
 
-        // Write a tiny temp PowerShell updater trampoline so path quoting with spaces is 100% immune to cmd.exe quirks,
-        // waits for this process PID to close cleanly, runs NSIS silent update (/S), and relaunches Lifestone!
-        let pid = std::process::id();
-        let script_path = updates_dir.join("apply-smart-update.ps1");
-        let ps_script = format!(
-            "$ErrorActionPreference = 'SilentlyContinue'\n\
-             for ($i = 0; $i -lt 30; $i++) {{\n\
-               if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}\n\
-               Start-Sleep -Milliseconds 300\n\
-             }}\n\
-             $proc = Start-Process -FilePath '{installer}' -ArgumentList '/S' -Wait -PassThru\n\
-             if ($proc -and $proc.ExitCode -ne 0) {{\n\
-               Start-Process -FilePath '{installer}' -Wait\n\
-             }}\n\
-             if (Test-Path -LiteralPath '{exe}') {{\n\
-               Start-Process -FilePath '{exe}'\n\
-             }}\n",
-            pid = pid,
-            installer = installer_str.replace('\'', "''"),
-            exe = exe_str.replace('\'', "''"),
-        );
+        let spawn_result = std::process::Command::new(&clean_target)
+            .arg("/UPDATE")
+            .current_dir(&clean_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
 
-        fs::write(&script_path, ps_script)
-            .map_err(|e| format!("Failed writing update launcher script: {e}"))?;
+        if let Err(primary_err) = spawn_result {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-        std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-            ])
-            .arg(&script_path)
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
-            .spawn()
-            .map_err(|e| format!("Failed launching Smart Update installer: {e}"))?;
+            let clean_target_str = clean_target.to_string_lossy().into_owned();
+            std::process::Command::new("cmd.exe")
+                .args(["/C", "start", "", &clean_target_str, "/UPDATE"])
+                .current_dir(&clean_dir)
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|fallback_err| {
+                    format!(
+                        "Failed launching Windows Setup Wizard ({primary_err}; fallback: {fallback_err})"
+                    )
+                })?;
+        }
 
-        app.exit(0);
+        let app_for_exit = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(180));
+            app_for_exit.exit(0);
+        });
         return Ok(());
     }
 
@@ -901,5 +1013,43 @@ mod tests {
         assert_eq!(dto.assets.len(), 1);
         assert_eq!(dto.assets[0].size, 25_165_824);
         assert!(parse_github_release_json("{}").is_err());
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_converts_drive_and_unc_paths() {
+        let verbatim_drive = Path::new(
+            r"\\?\C:\Users\User\AppData\Local\com.lifestone.church\smart_updates\Lifestone_1.3.4_x64-smart-update.exe",
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(verbatim_drive),
+            PathBuf::from(
+                r"C:\Users\User\AppData\Local\com.lifestone.church\smart_updates\Lifestone_1.3.4_x64-smart-update.exe"
+            )
+        );
+
+        let verbatim_unc = Path::new(r"\\?\UNC\fileserver\share\Lifestone_1.3.4_x64-setup.exe");
+        assert_eq!(
+            strip_windows_verbatim_prefix(verbatim_unc),
+            PathBuf::from(r"\\fileserver\share\Lifestone_1.3.4_x64-setup.exe")
+        );
+
+        let clean_path = Path::new(r"C:\Users\User\Lifestone.exe");
+        assert_eq!(
+            strip_windows_verbatim_prefix(clean_path),
+            PathBuf::from(r"C:\Users\User\Lifestone.exe")
+        );
+    }
+
+    #[test]
+    fn extract_semver_from_asset_name_parses_standard_and_lite_packages() {
+        assert_eq!(
+            extract_semver_from_asset_name("Lifestone_1.3.4_x64-smart-update.exe"),
+            Some((1, 3, 4))
+        );
+        assert_eq!(
+            extract_semver_from_asset_name("Lifestone.Lite_1.3.5_x64-smart-update.exe"),
+            Some((1, 3, 5))
+        );
+        assert_eq!(extract_semver_from_asset_name("apply-smart-update.ps1"), None);
     }
 }

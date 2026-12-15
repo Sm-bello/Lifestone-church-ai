@@ -109,8 +109,8 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Stepped Quick Search, Instant Audio Mode & Dual Smart Updates'
-          releaseBody: '⚡ New in v__VERSION__: Non-interrupting 3-step Book → Chapter → Verse search, instant zero-hang Audio Mode with next-chapter prefetch & Cloudflare Edge cache support, HDMI Cable Audio routing, Live Display Override, and ~19–24 MB Dual-Edition Smart Updates.'
+          releaseName: 'Lifestone v__VERSION__ — Interactive Smart-Update Wizard, Stepped Search & Instant Audio Mode'
+          releaseBody: '⚡ New in v__VERSION__: Interactive Windows NSIS Setup Wizard directly from ~19–24 MB Smart In-App Delta Updates, persistent on-disk download recovery across restarts, 3-step Book → Chapter → Verse search, instant zero-hang Audio Mode with next-chapter prefetch, HDMI Cable Audio routing, and Doxology Hymn (#2938).'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

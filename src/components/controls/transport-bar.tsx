@@ -129,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_4_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_5_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -137,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_4_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_5_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -162,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🎵 v1.3.4 Update: Doxology Hymn Added & Native Smart Updates!", {
+        toast("🚀 v1.3.5 Update: Interactive Windows Setup & Persistent Smart Updates!", {
           description:
-            "Added Praise God, From Whom All Blessings Flow (Doxology #2938), native CORS-free updates, 3-step quick search & instant Audio Mode!",
+            "Smart Updates now remember already-downloaded packages across restarts and open the Windows Setup Wizard directly when you click Install!",
           action: {
             label: "What's New",
             onClick: () => {
@@ -495,7 +495,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.4 New Features: Doxology Hymn (#2938) & Native Smart Updates!"
+                    ? "v1.3.5 New Features: Interactive Windows Setup & Persistent Smart Updates!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -514,7 +514,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.4 New features: Doxology Hymn (#2938) & Native Smart Updates"
+                      : "v1.3.5 New features: Interactive Windows Setup & Persistent Smart Updates"
                   }
                 />
               )}

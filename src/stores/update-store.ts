@@ -14,7 +14,7 @@ import type { ReleaseAsset, SmartUpdatePlan, UpdateInfo } from "@/types/update"
 const GITHUB_API_LATEST =
   "https://api.github.com/repos/calvaryarmies/Lifestone-church-ai/releases/latest"
 const STORAGE_KEY = "lifestone_latest_update"
-const FALLBACK_VERSION = "1.3.4"
+const FALLBACK_VERSION = "1.3.5"
 
 interface GitHubLatestReleaseWire {
   tag_name?: string
@@ -46,6 +46,74 @@ interface SmartUpdateProgressEvent {
   status: "downloading" | "completed" | "cancelled" | "error"
   installerPath?: string | null
   error?: string | null
+}
+
+interface SmartUpdateDiskStateWire {
+  status: "ready-to-install" | "paused" | "idle"
+  installerPath: string | null
+  downloadedBytes: number
+}
+
+async function probeSmartUpdateDiskState(
+  smartPlan: SmartUpdatePlan | null,
+  hasUpdate: boolean
+): Promise<SmartUpdateDiskStateWire | null> {
+  if (!hasUpdate || !smartPlan) return null
+  try {
+    const res = await invoke<SmartUpdateDiskStateWire>(
+      "get_smart_update_disk_state",
+      {
+        assetName: smartPlan.asset.name,
+        expectedSize: smartPlan.asset.size > 0 ? smartPlan.asset.size : null,
+      }
+    )
+    if (res && typeof res === "object" && typeof res.status === "string") {
+      return res
+    }
+  } catch {
+    // Non-Tauri environment or unit test without Tauri runtime
+  }
+  return null
+}
+
+function buildDiskStatePatch(
+  diskState: SmartUpdateDiskStateWire,
+  smartPlan: SmartUpdatePlan
+): Partial<UpdateState> {
+  const planSize = smartPlan.asset.size
+  if (diskState.status === "ready-to-install" && diskState.installerPath) {
+    const bytes = diskState.downloadedBytes || planSize
+    return {
+      downloadStatus: "ready-to-install",
+      readyInstallerPath: diskState.installerPath,
+      downloadedBytes: bytes,
+      totalBytes: planSize || bytes,
+      downloadPercent: 100,
+      downloadError: null,
+    }
+  }
+  if (diskState.status === "paused" && diskState.downloadedBytes > 0) {
+    const pct =
+      planSize > 0
+        ? Math.min(99.9, (diskState.downloadedBytes / planSize) * 100)
+        : 0
+    return {
+      downloadStatus: "paused",
+      readyInstallerPath: null,
+      downloadedBytes: diskState.downloadedBytes,
+      totalBytes: planSize,
+      downloadPercent: pct,
+      downloadError: null,
+    }
+  }
+  return {
+    downloadStatus: "idle",
+    readyInstallerPath: null,
+    downloadedBytes: 0,
+    totalBytes: planSize,
+    downloadPercent: 0,
+    downloadError: null,
+  }
 }
 
 export function formatMegabytes(bytes: number): string {
@@ -258,7 +326,29 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   readyInstallerPath: null,
   downloadError: null,
 
-  openDialog: () => set({ isDialogOpen: true }),
+  openDialog: () => {
+    set({ isDialogOpen: true })
+    const { hasUpdate, smartPlan, downloadStatus } = get()
+    if (
+      hasUpdate &&
+      smartPlan &&
+      downloadStatus !== "downloading" &&
+      downloadStatus !== "applying"
+    ) {
+      void probeSmartUpdateDiskState(smartPlan, hasUpdate).then((diskState) => {
+        if (!diskState) return
+        const cur = get()
+        if (
+          cur.downloadStatus === "downloading" ||
+          cur.downloadStatus === "applying" ||
+          !cur.smartPlan
+        ) {
+          return
+        }
+        set(buildDiskStatePatch(diskState, cur.smartPlan))
+      })
+    }
+  },
   closeDialog: () => set({ isDialogOpen: false }),
 
   init: async () => {
@@ -278,12 +368,17 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       ? selectSmartUpdateAsset(cached.assets, editionInfo)
       : null
 
+    const diskState = await probeSmartUpdateDiskState(smartPlan, hasUpdate)
+    const diskPatch =
+      diskState && smartPlan ? buildDiskStatePatch(diskState, smartPlan) : {}
+
     set({
       currentVersion: resolvedVersion,
       editionInfo,
       hasUpdate,
       smartPlan,
       totalBytes: smartPlan?.asset.size ?? 0,
+      ...diskPatch,
     })
 
     if (!progressListenerAttached && typeof window !== "undefined") {
@@ -448,8 +543,16 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
 
       saveCachedRelease(updateInfo)
 
-      const prevVersion = get().latestRelease?.version
+      const prevState = get()
+      const prevVersion = prevState.latestRelease?.version
       const resetDownloadState = prevVersion !== version
+      const isActivelyTransferring =
+        prevState.downloadStatus === "downloading" ||
+        prevState.downloadStatus === "applying"
+
+      const diskState = !isActivelyTransferring
+        ? await probeSmartUpdateDiskState(smartPlan, hasUpdate)
+        : null
 
       set((prev) => ({
         latestRelease: updateInfo,
@@ -459,40 +562,50 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         isChecking: false,
         lastCheckedAt: Date.now(),
         checkError: null,
-        ...(resetDownloadState
-          ? {
-              downloadStatus: "idle" as const,
-              downloadedBytes: 0,
-              totalBytes: smartPlan?.asset.size ?? 0,
-              downloadPercent: 0,
-              readyInstallerPath: null,
-              downloadError: null,
-            }
-          : {}),
-        totalBytes: prev.totalBytes || smartPlan?.asset.size || 0,
+        ...(diskState && smartPlan
+          ? buildDiskStatePatch(diskState, smartPlan)
+          : resetDownloadState
+            ? {
+                downloadStatus: "idle" as const,
+                downloadedBytes: 0,
+                totalBytes: smartPlan?.asset.size ?? 0,
+                downloadPercent: 0,
+                readyInstallerPath: null,
+                downloadError: null,
+              }
+            : {
+                totalBytes: prev.totalBytes || smartPlan?.asset.size || 0,
+              }),
       }))
 
       // Notify user politely once per session when a new build is detected (never auto-downloads without data permission!)
       if (hasUpdate && !announcedVersionsThisSession.has(version)) {
         announcedVersionsThisSession.add(version)
+        const alreadyReady = get().downloadStatus === "ready-to-install"
         const sizeLabel = smartPlan
           ? formatMegabytes(smartPlan.asset.size)
           : null
-        const desc =
-          smartPlan?.kind === "smart-delta"
+        const desc = alreadyReady
+          ? `Lifestone v${version} is already downloaded & verified on your PC. Click to open Windows Setup whenever you're ready.`
+          : smartPlan?.kind === "smart-delta"
             ? `Smart In-App Update available (${sizeLabel} — saves ${formatMegabytes(smartPlan.savedBytes)} by keeping your existing AI engine). Click to review & approve data usage.`
             : sizeLabel
               ? `New build ready (${sizeLabel}). Click to review & approve in-app update.`
               : "A new Lifestone build is available. Click to view release notes."
         if (silent) {
-          toast(`🚀 New Lifestone Build in Town (v${version})!`, {
-            description: desc,
-            action: {
-              label: "Review Update",
-              onClick: () => get().openDialog(),
-            },
-            duration: 12000,
-          })
+          toast(
+            alreadyReady
+              ? `✅ Lifestone v${version} Ready to Install!`
+              : `🚀 New Lifestone Build in Town (v${version})!`,
+            {
+              description: desc,
+              action: {
+                label: alreadyReady ? "Install Now" : "Review Update",
+                onClick: () => get().openDialog(),
+              },
+              duration: 12000,
+            }
+          )
         }
       }
 
@@ -563,6 +676,11 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       await invoke("apply_smart_update", {
         installerPath: readyInstallerPath,
       })
+      setTimeout(() => {
+        if (get().downloadStatus === "applying") {
+          set({ downloadStatus: "ready-to-install" })
+        }
+      }, 2000)
     } catch (err) {
       const msg = String(err)
       set({

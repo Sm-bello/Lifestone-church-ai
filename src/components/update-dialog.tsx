@@ -248,8 +248,9 @@ export function UpdateDialog() {
                     <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
                       <CheckCircle2Icon className="size-4 shrink-0 text-emerald-400" />
                       <span>
-                        Update verified &amp; ready! Click below to apply v
-                        {latestRelease.version} and restart Lifestone.
+                        Update verified &amp; ready on disk! Click below to close
+                        Lifestone and open the Windows Setup Wizard for v
+                        {latestRelease.version}.
                       </span>
                     </div>
                     <Button
@@ -260,8 +261,8 @@ export function UpdateDialog() {
                     >
                       <RocketIcon className="size-3.5" />
                       {downloadStatus === "applying"
-                        ? "Applying Smart Update & Restarting…"
-                        : `Install v${latestRelease.version} & Restart Now`}
+                        ? "Opening Windows Setup Wizard…"
+                        : `Install v${latestRelease.version} & Open Windows Setup`}
                     </Button>
                   </div>
                 )}
@@ -321,16 +322,16 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.4 */}
+            {/* Feature Spotlight Card for v1.3.5 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.4 • Doxology Hymn (#2938) &amp; Smart Updater
+                  What&apos;s New in v1.3.5 • Interactive Windows Setup &amp; Persistent Smart Updates
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Praise God, From Whom All Blessings Flow (Doxology) + Live Smart Updates
+                One-Click Windows Setup Wizard + Persistent On-Disk Smart Updates
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">

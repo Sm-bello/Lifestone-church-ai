@@ -161,6 +161,7 @@ pub fn run() {
             commands::world::world_delete_pack,
             commands::updater::get_build_edition,
             commands::updater::check_latest_release,
+            commands::updater::get_smart_update_disk_state,
             commands::updater::start_smart_update_download,
             commands::updater::cancel_smart_update_download,
             commands::updater::apply_smart_update,
