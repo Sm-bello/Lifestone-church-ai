@@ -17,7 +17,7 @@ const DEFAULT_EDITION_INFO: BuildEditionInfo = {
   edition: "standard",
   hasLocalWhisper: true,
   hasLocalOnnx: true,
-  appVersion: "1.3.5",
+  appVersion: "1.3.6",
   platform:
     typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent)
       ? "macos"

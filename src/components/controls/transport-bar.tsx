@@ -129,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_5_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_6_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -137,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_5_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_6_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -162,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🚀 v1.3.5 Update: Interactive Windows Setup & Persistent Smart Updates!", {
+        toast("🚀 v1.3.6 Update: Add/Re-install Updater & Autonomous Audio Bible!", {
           description:
-            "Smart Updates now remember already-downloaded packages across restarts and open the Windows Setup Wizard directly when you click Install!",
+            "Installer now defaults to Add/Re-install (keeps all sessions & settings), includes the built-in Audio Bible API key, and adds full-screen Audio Autopilot!",
           action: {
             label: "What's New",
             onClick: () => {
@@ -495,7 +495,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.5 New Features: Interactive Windows Setup & Persistent Smart Updates!"
+                    ? "v1.3.6 New Features: Add/Re-install Updater & Autonomous Audio Bible!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -514,7 +514,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.5 New features: Interactive Windows Setup & Persistent Smart Updates"
+                      : "v1.3.6 New features: Add/Re-install Updater & Autonomous Audio Bible"
                   }
                 />
               )}

@@ -16,14 +16,24 @@ import {
   resolveBuildTimeBibleBrainKey,
 } from "@/lib/bible-brain-provider"
 import { resolveScriptTypography } from "@/lib/scripture-typography"
+import {
+  loadSavedOfflineChapterKeys,
+  makeAudioChapterKey,
+  readPermittedAudioChapter,
+  removePermittedAudioChapter,
+  revokeCachedOfflineBlobUrls,
+  savePermittedAudioChapter,
+} from "@/lib/audio-mode-offline"
 import { useSettingsStore } from "./settings-store"
 import { useBroadcastStore } from "./broadcast-store"
+import { useHymnStore } from "./hymn-store"
 
 const STORE_FILE = "audio-mode.json"
 const LANGUAGE_CACHE_FILE = "audio-catalog-cache.json"
 const LANGUAGE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 let languageSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let chapterLoadSeq = 0
 
 function mergeLanguageLists(
   base: AudioLanguageEntry[],
@@ -145,7 +155,10 @@ export interface AudioModeState {
   hasAcknowledgedDataWarning: boolean
   pendingPlayConfirmation: boolean
   overrideLiveScreen: boolean
+  isLiveTakeover: boolean
   returnToAudioAfterKeyAllow: boolean
+  isSavingOffline: boolean
+  savedOfflineKeys: Record<string, true>
 
   // Catalog & selection
   isLoadingLanguages: boolean
@@ -183,17 +196,21 @@ export interface AudioModeState {
   setConsoleOpen: (open: boolean) => void
   setReturnToAudioAfterKeyAllow: (flag: boolean) => void
   setOverrideLiveScreen: (override: boolean) => void
+  seedLanguagesIfEmpty: () => void
   setLanguageSearch: (q: string) => void
   toggleAudioMode: (force?: boolean) => Promise<void>
-  loadLanguages: (forceSpinner?: boolean) => Promise<void>
+  loadLanguages: (forceSpinner?: boolean, bypassCache?: boolean) => Promise<void>
   prefetchNextChapter: () => void
-  selectLanguage: (languageCode: string) => Promise<void>
-  selectBible: (bibleId: string) => Promise<void>
+  selectLanguage: (languageCode: string, bypassCache?: boolean) => Promise<void>
+  selectBible: (bibleId: string, bypassCache?: boolean) => Promise<void>
   loadChapter: (
     bookId: string,
     chapter: number,
-    options?: { autoPlay?: boolean }
+    options?: { autoPlay?: boolean; bypassCache?: boolean }
   ) => Promise<void>
+  sendToLive: (options?: { startPlayback?: boolean }) => boolean
+  saveCurrentChapterOffline: () => Promise<boolean>
+  removeCurrentChapterOffline: () => Promise<void>
   requestPlay: () => void
   confirmDataWarningAndPlay: () => Promise<void>
   cancelPlayConfirmation: () => void
@@ -218,11 +235,14 @@ function syncAudioVerseToBroadcastIfActive(forceOverrideLive = false): void {
   if (!state.enabled) return
   const broadcast = useBroadcastStore.getState()
   const shouldOverride =
-    state.overrideLiveScreen && (state.isPlaying || forceOverrideLive)
+    state.overrideLiveScreen && (state.isPlaying || state.isLiveTakeover || forceOverrideLive)
 
   if (shouldOverride) {
     if (broadcast.currentMedia) {
       broadcast.setCurrentMedia(null)
+    }
+    if (useHymnStore.getState().activeStanzaId) {
+      useHymnStore.setState({ activeStanzaId: null })
     }
     if (!broadcast.isLive) {
       broadcast.setLive(true)
@@ -243,7 +263,10 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
   hasAcknowledgedDataWarning: false,
   pendingPlayConfirmation: false,
   overrideLiveScreen: true,
+  isLiveTakeover: false,
   returnToAudioAfterKeyAllow: false,
+  isSavingOffline: false,
+  savedOfflineKeys: loadSavedOfflineChapterKeys(),
 
   isLoadingLanguages: false,
   languages: [],
@@ -289,7 +312,10 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     set({ returnToAudioAfterKeyAllow }),
 
   setOverrideLiveScreen: (overrideLiveScreen) => {
-    set({ overrideLiveScreen })
+    set((curr) => ({
+      overrideLiveScreen,
+      isLiveTakeover: overrideLiveScreen ? curr.isLiveTakeover : false,
+    }))
     const s = get()
     void saveAudioPrefs({
       hasAcknowledgedDataWarning: s.hasAcknowledgedDataWarning,
@@ -298,7 +324,16 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       overrideLiveScreen,
     })
     if (overrideLiveScreen && s.enabled && s.isPlaying) {
+      set({ isLiveTakeover: true })
       syncAudioVerseToBroadcastIfActive(true)
+    }
+  },
+
+  seedLanguagesIfEmpty: () => {
+    if (!activeProvider.isConfigured() || get().languages.length > 0) return
+    const seedLangs = activeProvider.getSeedLanguages?.() ?? []
+    if (seedLangs.length > 0) {
+      set({ languages: mergeLanguageLists([], seedLangs) })
     }
   },
 
@@ -398,11 +433,15 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
         clearTimeout(languageSearchDebounceTimer)
         languageSearchDebounceTimer = null
       }
+      chapterLoadSeq += 1
+      revokeCachedOfflineBlobUrls()
       activeProvider.clearMemoryCaches()
       set({
         enabled: false,
         isConsoleOpen: false,
         isPlaying: false,
+        isLiveTakeover: false,
+        isSavingOffline: false,
         pendingPlayConfirmation: false,
         chapterBundle: s.chapterBundle?.canPersistOffline ? s.chapterBundle : null,
         currentTimeSec: 0,
@@ -450,11 +489,14 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
   },
 
-  loadLanguages: async (forceSpinner = false) => {
+  loadLanguages: async (forceSpinner = false, bypassCache = false) => {
     if (!get().enabled) return
     if (!activeProvider.isConfigured()) {
       set({ languages: [], errorMessage: null })
       return
+    }
+    if (bypassCache) {
+      activeProvider.invalidateCatalogCache?.("languages")
     }
     const hadLanguagesBefore = get().languages.length > 0
     if (forceSpinner || !hadLanguagesBefore) {
@@ -507,18 +549,22 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
   },
 
-  selectLanguage: async (languageCode) => {
+  selectLanguage: async (languageCode, bypassCache = false) => {
     if (!get().enabled) return
     const iso = languageCode.trim().toLowerCase()
+    if (bypassCache) {
+      activeProvider.invalidateCatalogCache?.("bibles")
+    }
     set({
       selectedLanguageCode: iso,
       isLoadingBibles: true,
-      bibles: [],
+      bibles: bypassCache ? get().bibles : [],
       errorMessage: null,
       isPlaying: false,
     })
     try {
       const bibles = await activeProvider.listBiblesByLanguage(iso)
+      if (!get().enabled || get().selectedLanguageCode !== iso) return
       set({ bibles, isLoadingBibles: false, isOfflineDrop: false })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -526,8 +572,11 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
   },
 
-  selectBible: async (bibleId) => {
+  selectBible: async (bibleId, bypassCache = false) => {
     if (!get().enabled) return
+    if (bypassCache) {
+      activeProvider.invalidateCatalogCache?.("bibles")
+    }
     set({
       isLoadingChapter: true,
       isPlaying: false, // Never auto-start audio
@@ -536,13 +585,24 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     })
     try {
       const detail = await activeProvider.getBibleDetail(bibleId)
+      if (!get().enabled) return
       const fallbackCopyright: AudioCopyrightInfo = {
         bibleId: detail.id,
         filesetIds: [],
         copyrightText: `${detail.name} (${detail.abbreviation})`,
         sourceAttribution: BIBLE_BRAIN_SOURCE_CREDIT,
       }
-      const firstBook = detail.books[0] ?? null
+      // If a Bible only provides NT audio (e.g., ENGWEB), open on the first NT book so playback works immediately.
+      const hasOtOrFullAudio = detail.audioFilesets.some((fs) => {
+        const sz = fs.size.toUpperCase()
+        return sz === "C" || sz.startsWith("OT")
+      })
+      const firstBook =
+        (detail.audioFilesets.length > 0 && !hasOtOrFullAudio
+          ? detail.books.find((b) => b.testament.toUpperCase() === "NT")
+          : null) ??
+        detail.books[0] ??
+        null
       const firstChapter = firstBook?.chapters[0] ?? 1
 
       set({
@@ -577,7 +637,14 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
   loadChapter: async (bookId, chapter, options) => {
     const s = get()
     if (!s.enabled || !s.selectedBible) return
+    const targetBible = s.selectedBible
     const shouldAutoPlay = options?.autoPlay === true
+    const bypassCache = options?.bypassCache === true
+    const seq = ++chapterLoadSeq
+
+    if (bypassCache) {
+      activeProvider.invalidateCatalogCache?.("chapter")
+    }
 
     set({
       selectedBookId: bookId,
@@ -590,8 +657,19 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       errorMessage: null,
     })
 
+    const chapterKey = makeAudioChapterKey(targetBible.id, bookId, chapter)
+
     try {
-      const bundle = await activeProvider.getChapterBundle(s.selectedBible, bookId, chapter)
+      let bundle: AudioChapterBundle | null = null
+      if (!bypassCache && s.savedOfflineKeys[chapterKey]) {
+        bundle = await readPermittedAudioChapter(targetBible.id, bookId, chapter)
+      }
+      if (!bundle) {
+        bundle = await activeProvider.getChapterBundle(targetBible, bookId, chapter)
+      }
+      if (seq !== chapterLoadSeq || !get().enabled) return
+
+      const willPlay = Boolean(shouldAutoPlay && bundle.audioUrl)
       set({
         chapterBundle: bundle,
         activeVerseIndex: 0,
@@ -599,17 +677,33 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
         isOfflineDrop: false,
         offlineRetryBookId: null,
         offlineRetryChapter: null,
-        isPlaying: Boolean(shouldAutoPlay && bundle.audioUrl),
+        isPlaying: willPlay,
       })
       const rendered = get().deriveCurrentVerseRenderData()
       if (rendered) {
         set({ lastProjectedVerse: rendered })
       }
-      syncAudioVerseToBroadcastIfActive(Boolean(shouldAutoPlay && bundle.audioUrl))
-      if (shouldAutoPlay && bundle.audioUrl) {
+      syncAudioVerseToBroadcastIfActive(willPlay || get().isLiveTakeover)
+      if (willPlay) {
         get().prefetchNextChapter()
       }
     } catch (err) {
+      if (seq !== chapterLoadSeq || !get().enabled) return
+      // Check if an authorized /download/list offline copy exists before reporting offline drop
+      const offlineFallback = await readPermittedAudioChapter(targetBible.id, bookId, chapter)
+      if (offlineFallback && seq === chapterLoadSeq && get().enabled) {
+        const willPlay = Boolean(shouldAutoPlay && offlineFallback.audioUrl)
+        set({
+          chapterBundle: offlineFallback,
+          activeVerseIndex: 0,
+          isLoadingChapter: false,
+          isOfflineDrop: false,
+          isPlaying: willPlay,
+          savedOfflineKeys: { ...get().savedOfflineKeys, [chapterKey]: true },
+        })
+        syncAudioVerseToBroadcastIfActive(willPlay || get().isLiveTakeover)
+        return
+      }
       // Network drop mid-service fallback: keep current text on screen, stop audio quietly
       get().handleNetworkDrop(err instanceof Error ? err.message : String(err))
       set({
@@ -620,6 +714,61 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     }
   },
 
+  sendToLive: (options) => {
+    const s = get()
+    if (!s.enabled || !s.chapterBundle) return false
+    const startPlayback = options?.startPlayback !== false
+
+    set({ overrideLiveScreen: true, isLiveTakeover: true })
+    void saveAudioPrefs({
+      hasAcknowledgedDataWarning: s.hasAcknowledgedDataWarning,
+      volume: s.volume,
+      playbackRate: s.playbackRate,
+      overrideLiveScreen: true,
+    })
+
+    const rendered = get().deriveCurrentVerseRenderData()
+    if (rendered) {
+      set({ lastProjectedVerse: rendered })
+    }
+    syncAudioVerseToBroadcastIfActive(true)
+
+    if (startPlayback && s.chapterBundle.audioUrl && !s.isPlaying) {
+      get().requestPlay()
+      return !get().pendingPlayConfirmation
+    }
+    return true
+  },
+
+  saveCurrentChapterOffline: async () => {
+    const s = get()
+    const bundle = s.chapterBundle
+    if (!bundle || !bundle.canPersistOffline || s.isSavingOffline) return false
+    set({ isSavingOffline: true, errorMessage: null })
+    try {
+      const nextKeys = await savePermittedAudioChapter(bundle)
+      set({ savedOfflineKeys: nextKeys, isSavingOffline: false })
+      return true
+    } catch (err) {
+      set({
+        isSavingOffline: false,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      })
+      return false
+    }
+  },
+
+  removeCurrentChapterOffline: async () => {
+    const bundle = get().chapterBundle
+    if (!bundle) return
+    const nextKeys = await removePermittedAudioChapter(
+      bundle.bibleId,
+      bundle.bookId,
+      bundle.chapter
+    )
+    set({ savedOfflineKeys: nextKeys })
+  },
+
   requestPlay: () => {
     const s = get()
     if (!s.chapterBundle?.audioUrl) return
@@ -627,18 +776,25 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       set({ pendingPlayConfirmation: true, isPlaying: false })
       return
     }
-    set({ isPlaying: true, pendingPlayConfirmation: false, isOfflineDrop: false })
-    syncAudioVerseToBroadcastIfActive(true)
+    set({
+      isPlaying: true,
+      pendingPlayConfirmation: false,
+      isOfflineDrop: false,
+      isLiveTakeover: s.overrideLiveScreen ? true : s.isLiveTakeover,
+    })
+    syncAudioVerseToBroadcastIfActive(s.overrideLiveScreen)
     get().prefetchNextChapter()
   },
 
   confirmDataWarningAndPlay: async () => {
     const s = get()
+    const canPlay = Boolean(s.chapterBundle?.audioUrl)
     set({
       hasAcknowledgedDataWarning: true,
       pendingPlayConfirmation: false,
-      isPlaying: Boolean(s.chapterBundle?.audioUrl),
+      isPlaying: canPlay,
       isOfflineDrop: false,
+      isLiveTakeover: canPlay && s.overrideLiveScreen ? true : s.isLiveTakeover,
     })
     await saveAudioPrefs({
       hasAcknowledgedDataWarning: true,
@@ -646,8 +802,8 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       playbackRate: s.playbackRate,
       overrideLiveScreen: s.overrideLiveScreen,
     })
-    syncAudioVerseToBroadcastIfActive(Boolean(s.chapterBundle?.audioUrl))
-    if (s.chapterBundle?.audioUrl) {
+    syncAudioVerseToBroadcastIfActive(canPlay && s.overrideLiveScreen)
+    if (canPlay) {
       get().prefetchNextChapter()
     }
   },
@@ -716,6 +872,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       set({ isPlaying: false })
       return
     }
+    if (s.isLoadingChapter) return
     await get().nextChapter(true)
   },
 
@@ -745,7 +902,9 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
     if (rendered) {
       set({ lastProjectedVerse: rendered })
     }
-    syncAudioVerseToBroadcastIfActive()
+    syncAudioVerseToBroadcastIfActive(
+      Boolean(s.overrideLiveScreen && (s.isPlaying || s.isLiveTakeover || useBroadcastStore.getState().isLive))
+    )
   },
 
   prevVerse: () => {

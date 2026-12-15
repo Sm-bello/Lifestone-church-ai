@@ -113,5 +113,6 @@ export interface AudioScriptureProvider {
     chapter: number
   ): Promise<AudioChapterBundle>
   getCopyright(bible: AudioBibleSummary): Promise<AudioCopyrightInfo>
+  invalidateCatalogCache?(scope?: "languages" | "bibles" | "chapter" | "all"): void
   clearMemoryCaches(): void
 }

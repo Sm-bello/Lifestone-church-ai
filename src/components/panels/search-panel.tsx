@@ -22,6 +22,7 @@ import {
 import { useCreditsDialogStore } from "@/lib/credits-dialog-store"
 import { useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
 import { BIBLE_BRAIN_SOURCE_CREDIT } from "@/lib/bible-brain-provider"
+import { resolveScriptTypography } from "@/lib/scripture-typography"
 import { getCoverageBadgeLabel } from "@/data/world-regions"
 import {
   Select,
@@ -48,6 +49,12 @@ import {
   GlobeIcon,
   MicIcon,
   XIcon,
+  HeadphonesIcon,
+  PlayIcon,
+  PauseIcon,
+  PowerOffIcon,
+  RadioIcon,
+  WifiOffIcon,
 } from "lucide-react"
 import {
   Tooltip,
@@ -363,6 +370,53 @@ export function SearchPanel() {
   const activeWorldPack = worldEnabled
     ? worldInstalledPacks.find((p) => p.id === worldActivePackId) ?? null
     : null
+
+  const audioEnabled = useAudioModeStore((s) => s.enabled)
+  const audioSelectedBible = useAudioModeStore((s) => s.selectedBible)
+  const audioChapterBundle = useAudioModeStore((s) => s.chapterBundle)
+  const audioActiveVerseIndex = useAudioModeStore((s) => s.activeVerseIndex)
+  const audioIsPlaying = useAudioModeStore((s) => s.isPlaying)
+  const audioIsLoadingChapter = useAudioModeStore((s) => s.isLoadingChapter)
+  const audioIsOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
+  const audioIsLiveTakeover = useAudioModeStore((s) => s.isLiveTakeover)
+  const audioCopyright = useAudioModeStore((s) => s.copyright)
+  const isBroadcastLive = useBroadcastStore((s) => s.isLive)
+
+  const isAudioPanelTakeover =
+    audioEnabled && Boolean(audioSelectedBible || audioChapterBundle)
+
+  useEffect(() => {
+    if (isAudioPanelTakeover && audioIsLiveTakeover) {
+      setActiveTab("book")
+    }
+  }, [isAudioPanelTakeover, audioIsLiveTakeover])
+
+  const audioTypography = useMemo(
+    () =>
+      resolveScriptTypography({
+        script: audioSelectedBible?.script,
+        direction: audioSelectedBible?.direction,
+        sampleText: audioChapterBundle?.verses[0]?.text ?? audioSelectedBible?.vname,
+        preferCharisForLatin: true,
+      }),
+    [audioSelectedBible, audioChapterBundle]
+  )
+
+  // Keep the currently read Audio Mode verse centered in the main Bible panel automatically
+  useEffect(() => {
+    if (!isAudioPanelTakeover || !audioChapterBundle || audioChapterBundle.verses.length === 0) {
+      return
+    }
+    document
+      .getElementById(`audio-main-verse-${audioActiveVerseIndex}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+  }, [
+    isAudioPanelTakeover,
+    audioActiveVerseIndex,
+    audioChapterBundle?.bookId,
+    audioChapterBundle?.chapter,
+    audioChapterBundle?.verses.length,
+  ])
 
   const [activeTab, setActiveTab] = useState<SearchTab>("book")
   const [selectedBook, setSelectedBook] = useState<Book | null>(null)
@@ -1367,8 +1421,8 @@ export function SearchPanel() {
         )}
       </div>
 
-      {/* World Mode active banner (only visible when World Mode is ON; Default UI stays pixel-for-pixel unchanged) */}
-      {worldEnabled && (
+      {/* World Mode active banner (only visible when World Mode is ON and Audio Autopilot is not taking over) */}
+      {worldEnabled && !isAudioPanelTakeover && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 bg-emerald-500/5 px-3 py-1.5 text-[0.68rem]">
           <div className="flex items-center gap-1.5 text-emerald-300">
             <GlobeIcon className="size-3 shrink-0" />
@@ -1401,7 +1455,275 @@ export function SearchPanel() {
       )}
 
       {/* Book search tab */}
-      {activeTab === "book" && (
+      {activeTab === "book" && isAudioPanelTakeover && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Audio Bible Autopilot banner */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-500/25 bg-sky-500/10 px-3 py-1.5 text-[0.68rem]">
+            <div className="flex items-center gap-2 text-sky-200 min-w-0">
+              <RadioIcon
+                className={cn(
+                  "size-3.5 shrink-0",
+                  audioIsPlaying && isBroadcastLive
+                    ? "text-emerald-400 animate-pulse"
+                    : "text-sky-400"
+                )}
+              />
+              <span className="truncate font-semibold text-foreground">
+                {audioIsPlaying && isBroadcastLive
+                  ? "Audio Autopilot · Live"
+                  : audioIsPlaying
+                    ? "Audio Autopilot · Playing"
+                    : "Audio Mode Active"}
+              </span>
+              {audioSelectedBible && (
+                <span className="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.2 font-mono text-[0.6rem] text-sky-200">
+                  {audioSelectedBible.abbreviation}
+                </span>
+              )}
+              {audioChapterBundle && (
+                <span className="hidden sm:inline truncate text-[0.62rem] text-muted-foreground">
+                  {audioChapterBundle.timestamps.length > 0
+                    ? "Auto-advancing verses & chapters"
+                    : "Auto-advancing chapters (manual verse)"}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {audioIsOfflineDrop && (
+                <button
+                  type="button"
+                  onClick={() => void useAudioModeStore.getState().retryAfterReconnect()}
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/45 bg-amber-500/10 px-1.5 py-0.5 text-[0.6rem] font-medium text-amber-300 hover:bg-amber-500/20"
+                >
+                  <WifiOffIcon className="size-2.5" />
+                  Offline · Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => useAudioModeStore.getState().setConsoleOpen(true)}
+                className="inline-flex items-center gap-1 font-medium text-sky-300 underline underline-offset-2 hover:text-sky-200"
+              >
+                <HeadphonesIcon className="size-3" />
+                Change Bible / Chapter
+              </button>
+              <button
+                type="button"
+                onClick={() => void useAudioModeStore.getState().toggleAudioMode(false)}
+                className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                title="Exit Audio Mode and return to normal local Bible"
+              >
+                <PowerOffIcon className="size-3" />
+                Normal
+              </button>
+            </div>
+          </div>
+
+          {/* Inline Audio position & autonomous transport bar */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+            <span className="truncate text-xs text-muted-foreground">
+              {audioChapterBundle ? (
+                <>
+                  <span className="font-semibold text-foreground">
+                    {audioChapterBundle.bookName}
+                  </span>{" "}
+                  {audioChapterBundle.chapter}
+                  {audioChapterBundle.verses[audioActiveVerseIndex]
+                    ? `:${audioChapterBundle.verses[audioActiveVerseIndex].verseLabel}`
+                    : ""}
+                </>
+              ) : (
+                <span className="italic">Loading Audio Bible chapter…</span>
+              )}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="Previous chapter"
+                disabled={audioIsLoadingChapter}
+                onClick={() => void useAudioModeStore.getState().prevChapter()}
+              >
+                <ArrowLeftIcon className="size-3" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="Previous verse"
+                disabled={!audioChapterBundle || audioChapterBundle.verses.length === 0}
+                onClick={() => useAudioModeStore.getState().prevVerse()}
+              >
+                <ArrowUpIcon className="size-3" />
+              </Button>
+              <Button
+                size="xs"
+                disabled={!audioChapterBundle?.audioUrl || audioIsLoadingChapter}
+                className="h-6 gap-1 bg-sky-600 px-2 text-[0.65rem] text-white hover:bg-sky-500"
+                onClick={() => {
+                  const st = useAudioModeStore.getState()
+                  if (audioIsPlaying) {
+                    st.pause()
+                  } else {
+                    st.requestPlay()
+                    if (!useAudioModeStore.getState().hasAcknowledgedDataWarning) {
+                      st.setConsoleOpen(true)
+                    }
+                  }
+                }}
+              >
+                {audioIsPlaying ? (
+                  <>
+                    <PauseIcon className="size-2.5" />
+                    Pause
+                  </>
+                ) : (
+                  <>
+                    <PlayIcon className="size-2.5" />
+                    Play
+                  </>
+                )}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="Next verse"
+                disabled={!audioChapterBundle || audioChapterBundle.verses.length === 0}
+                onClick={() => useAudioModeStore.getState().nextVerse()}
+              >
+                <ArrowDownIcon className="size-3" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="Next chapter"
+                disabled={audioIsLoadingChapter}
+                onClick={() => void useAudioModeStore.getState().nextChapter()}
+              >
+                <ArrowRightIcon className="size-3" />
+              </Button>
+              {!isBroadcastLive && audioChapterBundle && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="ml-1 h-6 gap-1 border-emerald-500/45 bg-emerald-500/10 px-2 text-[0.62rem] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                  onClick={() => {
+                    const ok = useAudioModeStore
+                      .getState()
+                      .sendToLive({ startPlayback: true })
+                    if (!ok) {
+                      useAudioModeStore.getState().setConsoleOpen(true)
+                    }
+                  }}
+                >
+                  <TvIcon className="size-2.5" />
+                  Send to Live
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Synchronized Audio chapter verses list */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {audioIsLoadingChapter ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground">
+                <Loader2Icon className="size-6 animate-spin text-sky-400" />
+                <span>Loading synchronized chapter from Bible Brain…</span>
+              </div>
+            ) : !audioChapterBundle ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+                <HeadphonesIcon className="size-6 text-sky-400" />
+                <span>Open Audio Console to choose a book and chapter.</span>
+              </div>
+            ) : audioChapterBundle.verses.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+                <span className="rounded border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[0.65rem] font-medium text-sky-300">
+                  Audio Only — {audioChapterBundle.bookName} {audioChapterBundle.chapter}
+                </span>
+                <p className="max-w-sm">
+                  This Bible version provides spoken audio without a matching text fileset for this chapter.
+                </p>
+              </div>
+            ) : (
+              <ScrollArea
+                key={`audio-main-${audioChapterBundle.bibleId}-${audioChapterBundle.bookId}-${audioChapterBundle.chapter}`}
+                className="h-full"
+              >
+                <div
+                  dir={audioTypography.direction}
+                  style={{
+                    fontFamily: audioTypography.fontFamily
+                      ? `"${audioTypography.fontFamily}", serif`
+                      : undefined,
+                  }}
+                  className="flex flex-col gap-0.5 p-2"
+                >
+                  {audioChapterBundle.verses.map((v, idx) => {
+                    const isActive = idx === audioActiveVerseIndex
+                    return (
+                      <div
+                        key={`${v.verseLabel}-${idx}`}
+                        id={`audio-main-verse-${idx}`}
+                        onClick={() => useAudioModeStore.getState().selectVerseManually(idx)}
+                        onDoubleClick={() => {
+                          const st = useAudioModeStore.getState()
+                          st.selectVerseManually(idx)
+                          const ok = st.sendToLive({ startPlayback: true })
+                          if (!ok) st.setConsoleOpen(true)
+                        }}
+                        className={cn(
+                          "group flex cursor-pointer items-start gap-3 rounded-lg p-3 transition-colors",
+                          isActive
+                            ? isBroadcastLive
+                              ? "border border-emerald-500/60 bg-emerald-500/12"
+                              : "border border-sky-500/60 bg-sky-500/12"
+                            : "border border-transparent hover:bg-muted/50"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "w-7 shrink-0 text-right font-mono text-sm font-semibold",
+                            isActive
+                              ? isBroadcastLive
+                                ? "text-emerald-400"
+                                : "text-sky-400"
+                              : "text-primary"
+                          )}
+                        >
+                          {v.verseLabel}
+                        </span>
+                        <p className="flex-1 text-sm leading-relaxed text-foreground/90">
+                          {v.text}
+                        </p>
+                        {isActive && (
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2 py-0.5 text-[0.58rem] font-semibold uppercase tracking-wider",
+                              isBroadcastLive
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-sky-500/20 text-sky-300"
+                            )}
+                          >
+                            {audioIsPlaying ? "Reading" : isBroadcastLive ? "Live" : "Selected"}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </ScrollArea>
+            )}
+          </div>
+
+          {audioCopyright && (
+            <div className="shrink-0 truncate border-t border-border/60 bg-muted/15 px-3 py-1 text-[0.6rem] text-muted-foreground">
+              {audioCopyright.copyrightText} · <strong>{BIBLE_BRAIN_SOURCE_CREDIT}</strong>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Book search tab (Default Lifestone & World Mode — unchanged when Audio Mode is OFF) */}
+      {activeTab === "book" && !isAudioPanelTakeover && (
         <>
           {/* Compact current Scripture position strip */}
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1">

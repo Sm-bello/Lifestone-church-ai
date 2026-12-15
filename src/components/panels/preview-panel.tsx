@@ -10,8 +10,15 @@ export function PreviewPanel() {
   const translations = useBibleStore((s) => s.translations)
   const activeTranslationId = useBibleStore((s) => s.activeTranslationId)
   const audioEnabled = useAudioModeStore((s) => s.enabled)
+  const audioBible = useAudioModeStore((s) => s.selectedBible)
   const audioBundle = useAudioModeStore((s) => s.chapterBundle)
   const audioActiveVerseIdx = useAudioModeStore((s) => s.activeVerseIndex)
+  const audioIsPlaying = useAudioModeStore((s) => s.isPlaying)
+  const audioOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
+
+  // Keep subscription active so Bible switch or offline-drop snapshot triggers immediate re-render
+  void audioBible
+  void audioOfflineDrop
 
   // When translation changes, re-fetch the selected verse in the new translation
   useEffect(() => {
@@ -45,7 +52,14 @@ export function PreviewPanel() {
       data-slot="preview-panel"
       className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card"
     >
-      <PanelHeader title="Program preview" />
+      <PanelHeader title="Program preview">
+        {audioEnabled && audioBundle && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[0.58rem] font-semibold uppercase tracking-wider text-sky-300">
+            <span className={audioIsPlaying ? "size-1.5 animate-pulse rounded-full bg-sky-400" : "size-1.5 rounded-full bg-sky-400/60"} />
+            {audioIsPlaying ? "Audio Autopilot" : "Audio Mode"}
+          </span>
+        )}
+      </PanelHeader>
       <div className="flex min-h-0 flex-1 items-center justify-center p-3">
         <CanvasVerse theme={activeTheme} verse={verseData} media={currentMedia} />
       </div>

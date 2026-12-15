@@ -12,6 +12,7 @@ import {
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { useWorldStore } from "@/stores/world-store"
 import { useSettingsStore } from "@/stores/settings-store"
+import { useHymnStore } from "@/stores/hymn-store"
 import { deriveLiveVerse, toVerseRenderData } from "@/hooks/use-broadcast"
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -38,6 +39,7 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
   beforeEach(() => {
     resetDefaultAudioScriptureProvider()
     useBroadcastStore.setState({ isLive: false, liveVerse: null, currentMedia: null })
+    useHymnStore.setState({ activeStanzaId: null })
     useWorldStore.setState({ enabled: false })
     useSettingsStore.setState({ bibleBrainApiKey: "", allowBundledAudioKey: false })
     useAudioModeStore.setState({
@@ -45,6 +47,10 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
       isConsoleOpen: false,
       hasAcknowledgedDataWarning: false,
       pendingPlayConfirmation: false,
+      overrideLiveScreen: true,
+      isLiveTakeover: false,
+      isSavingOffline: false,
+      savedOfflineKeys: {},
       languages: [],
       languageSearch: "",
       selectedLanguageCode: null,
@@ -677,5 +683,118 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
     // Turning Audio Mode OFF wipes ephemeral chapter buffer
     await useAudioModeStore.getState().toggleAudioMode(false)
     expect(useAudioModeStore.getState().chapterBundle).toBeNull()
+  })
+
+  it("sendToLive clears media & active hymn, defaults NT-audio-only Bibles to NT, bypasses cache on refresh, guards duplicate chapter-end, and blocks offline save for stream-only filesets", async () => {
+    let languageFetchCount = 0
+    let chapter2FetchCount = 0
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input)).pathname
+      if (p.endsWith("/languages")) {
+        languageFetchCount += 1
+        return jsonResponse({ data: [{ iso: "eng", name: "English", autonym: "English", bibles: 1 }] })
+      }
+      if (p.endsWith("/download/list")) return jsonResponse({ data: [] })
+      if (p.endsWith("/bibles/ENGWEB")) {
+        return jsonResponse({
+          data: {
+            abbr: "ENGWEB",
+            name: "World English Bible",
+            iso: "eng",
+            alphabet: { script: "Latn", direction: "ltr" },
+            filesets: {
+              "dbp-prod": [
+                { id: "ENGWEBO_ET", type: "text_plain", size: "OT" },
+                { id: "ENGWEBN_ET", type: "text_plain", size: "NT" },
+                // NT-only audio fileset (no OT audio)
+                { id: "ENGWEBN2DA", type: "audio_drama", size: "NT", codec: "mp3" },
+              ],
+            },
+            books: [
+              { book_id: "GEN", name: "Genesis", chapters: [1], testament: "OT" },
+              { book_id: "MAT", name: "Matthew", chapters: [1, 2, 3], testament: "NT" },
+            ],
+          },
+        })
+      }
+      if (p.endsWith("/copyright")) return jsonResponse({ data: [] })
+      if (p.endsWith("/ENGWEBN_ET/MAT/1")) {
+        return jsonResponse({ data: [{ verse_start: 1, verse_text: "The book of the genealogy of Jesus Christ." }] })
+      }
+      if (p.endsWith("/ENGWEBN2DA/MAT/1")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/MAT_1.mp3", duration: 60 }] })
+      }
+      if (p.endsWith("/ENGWEBN_ET/MAT/2")) {
+        chapter2FetchCount += 1
+        return jsonResponse({ data: [{ verse_start: 1, verse_text: "Now when Jesus was born in Bethlehem." }] })
+      }
+      if (p.endsWith("/ENGWEBN2DA/MAT/2")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/MAT_2.mp3", duration: 60 }] })
+      }
+      if (p.endsWith("/ENGWEBN_ET/MAT/3")) {
+        return jsonResponse({ data: [{ verse_start: 1, verse_text: "In those days John the Baptist came." }] })
+      }
+      if (p.endsWith("/ENGWEBN2DA/MAT/3")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/MAT_3.mp3", duration: 60 }] })
+      }
+      return jsonResponse({ data: [] })
+    })
+
+    setAudioScriptureProvider(
+      new BibleBrainProvider({
+        getApiKey: () => "test-key",
+        fetchFn: fetchMock as unknown as typeof fetch,
+      })
+    )
+
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    const initialLangCalls = languageFetchCount
+    // Cache-bypass refresh must re-query /languages
+    await useAudioModeStore.getState().loadLanguages(true, true)
+    expect(languageFetchCount).toBe(initialLangCalls + 1)
+
+    // NT-audio-only Bible should automatically open on Matthew 1 (NT), not text-only Genesis 1
+    await useAudioModeStore.getState().selectBible("ENGWEB")
+    expect(useAudioModeStore.getState().selectedBookId).toBe("MAT")
+    expect(useAudioModeStore.getState().selectedChapter).toBe(1)
+
+    // Stream-only chapter must refuse offline saving (Rule 9)
+    expect(useAudioModeStore.getState().chapterBundle?.canPersistOffline).toBe(false)
+    const saved = await useAudioModeStore.getState().saveCurrentChapterOffline()
+    expect(saved).toBe(false)
+
+    // Pre-seed active hymn, blocking media, Live OFF, override OFF, and acknowledged data warning
+    useAudioModeStore.setState({ hasAcknowledgedDataWarning: true, overrideLiveScreen: false })
+    useHymnStore.setState({ activeStanzaId: "stanza-1" })
+    useBroadcastStore.setState({
+      isLive: false,
+      currentMedia: {
+        id: "m1",
+        name: "Welcome.jpg",
+        type: "image",
+        filePath: "/welcome.jpg",
+        fileUrl: "asset://welcome.jpg",
+        createdAt: Date.now(),
+      },
+    })
+
+    const readyToView = useAudioModeStore.getState().sendToLive({ startPlayback: true })
+    expect(readyToView).toBe(true)
+    expect(useBroadcastStore.getState().isLive).toBe(true)
+    expect(useBroadcastStore.getState().currentMedia).toBeNull()
+    expect(useHymnStore.getState().activeStanzaId).toBeNull()
+    expect(useAudioModeStore.getState().overrideLiveScreen).toBe(true)
+    expect(useAudioModeStore.getState().isLiveTakeover).toBe(true)
+    expect(useAudioModeStore.getState().isPlaying).toBe(true)
+    expect(useBroadcastStore.getState().liveVerse?.reference).toBe("Matthew 1:1 (ENGWEB)")
+
+    // Duplicate concurrent onChapterEnded must only advance MAT 1 -> MAT 2 (never skip to MAT 3)
+    await Promise.all([
+      useAudioModeStore.getState().onChapterEnded(),
+      useAudioModeStore.getState().onChapterEnded(),
+    ])
+    expect(useAudioModeStore.getState().selectedChapter).toBe(2)
+    expect(chapter2FetchCount).toBeGreaterThanOrEqual(1)
   })
 })

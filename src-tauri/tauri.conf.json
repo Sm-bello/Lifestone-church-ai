@@ -1,7 +1,7 @@
 {
   "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Lifestone",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "identifier": "com.lifestone.church",
   "build": {
     "frontendDist": "../build",
@@ -72,7 +72,12 @@
       },
       "nsis": {
         "installerIcon": "icons/installer-icon.ico",
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "template": "nsis/installer.nsi",
+        "languages": ["English"],
+        "customLanguageFiles": {
+          "English": "nsis/English.nsh"
+        }
       }
     },
     "macOS": {

@@ -21,6 +21,8 @@ import {
   PowerOffIcon,
   WifiIcon,
   MonitorSpeakerIcon,
+  CheckCircle2Icon,
+  RadioIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 import {
@@ -51,6 +53,7 @@ import { openSettings } from "@/lib/settings-dialog"
 import { formatBytesCompact } from "@/data/world-regions"
 import { resolveScriptTypography } from "@/lib/scripture-typography"
 import { BIBLE_BRAIN_SOURCE_CREDIT } from "@/lib/bible-brain-provider"
+import { makeAudioChapterKey } from "@/lib/audio-mode-offline"
 import { cn } from "@/lib/utils"
 
 function formatSeconds(sec: number): string {
@@ -76,6 +79,7 @@ export function AudioModeHeaderControl() {
   const audioOutputDeviceId = useSettingsStore((s) => s.audioOutputDeviceId)
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const lastAudioSrcRef = useRef<string | null>(null)
 
   // Route audio playback through user's selected speakers / HDMI output cable via Web Audio setSinkId
   useEffect(() => {
@@ -113,18 +117,29 @@ export function AudioModeHeaderControl() {
     useAudioModeStore.getState().clearSeekRequest()
   }, [seekRequestSec])
 
-  // Drive Play / Pause strictly from user actions (never auto-starts without user play)
+  // Drive Play / Pause strictly from user actions (never auto-starts without user play).
+  // Reload the persistent <audio> element when chapter URL changes and ignore AbortError
+  // caused by fast chapter switching so transitions never falsely trigger Offline mode.
   useEffect(() => {
     const el = audioRef.current
     if (!el) return
-    if (!enabled || !chapterBundle?.audioUrl) {
+    const nextUrl = chapterBundle?.audioUrl ?? null
+    if (!enabled || !nextUrl) {
       el.pause()
+      lastAudioSrcRef.current = null
       return
+    }
+    const srcChanged = lastAudioSrcRef.current !== nextUrl
+    if (srcChanged) {
+      lastAudioSrcRef.current = nextUrl
+      el.load()
     }
     if (isPlaying) {
       el.playbackRate = useAudioModeStore.getState().playbackRate
       el.volume = useAudioModeStore.getState().volume
-      el.play().catch(() => {
+      el.play().catch((err: unknown) => {
+        if (err instanceof Error && err.name === "AbortError") return
+        if (lastAudioSrcRef.current !== nextUrl) return
         useAudioModeStore.getState().handleNetworkDrop()
       })
     } else {
@@ -174,10 +189,25 @@ export function AudioModeHeaderControl() {
             el.playbackRate = useAudioModeStore.getState().playbackRate
             useAudioModeStore.getState().onAudioTimeUpdate(el.currentTime, el.duration)
           }}
+          onCanPlay={(e) => {
+            const el = e.currentTarget
+            const st = useAudioModeStore.getState()
+            if (st.enabled && st.isPlaying && el.paused) {
+              el.volume = st.volume
+              el.playbackRate = st.playbackRate
+              el.play().catch((err: unknown) => {
+                if (err instanceof Error && err.name === "AbortError") return
+                useAudioModeStore.getState().handleNetworkDrop()
+              })
+            }
+          }}
           onEnded={() => {
             void useAudioModeStore.getState().onChapterEnded()
           }}
-          onError={() => {
+          onError={(e) => {
+            const mediaErr = e.currentTarget.error
+            if (mediaErr && mediaErr.code === 1 /* MEDIA_ERR_ABORTED */) return
+            if (!useAudioModeStore.getState().chapterBundle?.audioUrl) return
             useAudioModeStore.getState().handleNetworkDrop()
           }}
         />
@@ -257,7 +287,14 @@ export function AudioModeHeaderControl() {
 export function AudioModeConsole() {
   const enabled = useAudioModeStore((s) => s.enabled)
   const isOpen = useAudioModeStore((s) => s.isConsoleOpen)
-  const isConfigured = useAudioModeStore((s) => s.isProviderConfigured())
+  const allowBundledAudioKey = useSettingsStore((s) => s.allowBundledAudioKey)
+  const bibleBrainApiKey = useSettingsStore((s) => s.bibleBrainApiKey)
+  // Subscribe to settings-store key flags so isConfigured reacts immediately after hydration or clicking Allow Key
+  const isConfigured = useMemo(
+    () => useAudioModeStore.getState().isProviderConfigured(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allowBundledAudioKey, bibleBrainApiKey, enabled, isOpen]
+  )
   const languages = useAudioModeStore((s) => s.languages)
   const isLoadingLanguages = useAudioModeStore((s) => s.isLoadingLanguages)
   const languageSearch = useAudioModeStore((s) => s.languageSearch)
@@ -278,10 +315,28 @@ export function AudioModeConsole() {
   const volume = useAudioModeStore((s) => s.volume)
   const pendingPlayConfirmation = useAudioModeStore((s) => s.pendingPlayConfirmation)
   const overrideLiveScreen = useAudioModeStore((s) => s.overrideLiveScreen)
+  const isSavingOffline = useAudioModeStore((s) => s.isSavingOffline)
+  const savedOfflineKeys = useAudioModeStore((s) => s.savedOfflineKeys)
   const isOfflineDrop = useAudioModeStore((s) => s.isOfflineDrop)
   const errorMessage = useAudioModeStore((s) => s.errorMessage)
+  const isBroadcastLive = useBroadcastStore((s) => s.isLive)
   const audioOutputDeviceId = useSettingsStore((s) => s.audioOutputDeviceId)
   const audioOutputs = useAudioOutputs()
+
+  const isCurrentChapterSavedOffline = Boolean(
+    chapterBundle &&
+      savedOfflineKeys[
+        makeAudioChapterKey(chapterBundle.bibleId, chapterBundle.bookId, chapterBundle.chapter)
+      ]
+  )
+
+  // Keep the active verse centered as the narrator advances automatically
+  useEffect(() => {
+    if (!isOpen || !chapterBundle || chapterBundle.verses.length === 0) return
+    document
+      .getElementById(`audio-console-verse-${activeVerseIndex}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+  }, [isOpen, activeVerseIndex, chapterBundle?.bookId, chapterBundle?.chapter, chapterBundle?.verses.length])
 
   const filteredLanguages = useMemo(() => {
     const q = languageSearch.trim().toLowerCase()
@@ -469,7 +524,21 @@ export function AudioModeConsole() {
                   <Button
                     size="sm"
                     className="h-7 gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-500"
-                    onClick={() => void useAudioModeStore.getState().confirmDataWarningAndPlay()}
+                    onClick={() => {
+                      void useAudioModeStore
+                        .getState()
+                        .confirmDataWarningAndPlay()
+                        .then(() => {
+                          const st = useAudioModeStore.getState()
+                          if (st.isLiveTakeover && st.isPlaying) {
+                            st.setConsoleOpen(false)
+                            toast.success("Audio Bible Autopilot is Live", {
+                              description:
+                                "Preview, Live Display, Projector/NDI, and the main Bible panel now follow verses & chapters automatically.",
+                            })
+                          }
+                        })
+                    }}
                   >
                     <PlayIcon className="size-3" />
                     Start Streaming Audio
@@ -491,7 +560,7 @@ export function AudioModeConsole() {
                     className="h-6 w-6"
                     disabled={isLoadingLanguages}
                     title="Refresh languages from Bible Brain API"
-                    onClick={() => void useAudioModeStore.getState().loadLanguages(true)}
+                    onClick={() => void useAudioModeStore.getState().loadLanguages(true, true)}
                   >
                     <RefreshCwIcon className={cn("size-3", isLoadingLanguages && "animate-spin")} />
                   </Button>
@@ -531,11 +600,29 @@ export function AudioModeConsole() {
               </div>
 
               <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/15 p-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-foreground">
                     2. Bible Version ({bibles.length})
                   </span>
-                  {isLoadingBibles && <Loader2Icon className="size-3.5 animate-spin text-sky-400" />}
+                  <div className="flex items-center gap-1">
+                    {isLoadingBibles && <Loader2Icon className="size-3.5 animate-spin text-sky-400" />}
+                    {selectedLanguageCode && (
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        disabled={isLoadingBibles}
+                        title="Refresh Bible versions from Bible Brain API"
+                        onClick={() =>
+                          void useAudioModeStore
+                            .getState()
+                            .selectLanguage(selectedLanguageCode, true)
+                        }
+                      >
+                        <RefreshCwIcon className={cn("size-3", isLoadingBibles && "animate-spin")} />
+                      </Button>
+                    )}
+                  </div>
                 </div>
                 <ScrollArea className="h-[142px] pr-1">
                   <div className="space-y-1.5">
@@ -616,7 +703,9 @@ export function AudioModeConsole() {
                         const b = selectedBible.books.find((x) => x.bookId === bookId)
                         void useAudioModeStore
                           .getState()
-                          .loadChapter(bookId, b?.chapters[0] ?? 1, { autoPlay: false })
+                          .loadChapter(bookId, b?.chapters[0] ?? 1, {
+                            autoPlay: useAudioModeStore.getState().isPlaying,
+                          })
                       }}
                     >
                       <SelectTrigger className="h-7 w-44 text-xs">
@@ -638,7 +727,7 @@ export function AudioModeConsole() {
                         void useAudioModeStore
                           .getState()
                           .loadChapter(selectedBookId, Number.parseInt(chap, 10) || 1, {
-                            autoPlay: false,
+                            autoPlay: useAudioModeStore.getState().isPlaying,
                           })
                       }}
                     >
@@ -685,23 +774,102 @@ export function AudioModeConsole() {
                       />
                     </label>
 
+                    {selectedBookId && (
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        className="h-7 w-7"
+                        disabled={isLoadingChapter}
+                        title="Reload chapter audio, text & timestamps"
+                        onClick={() =>
+                          void useAudioModeStore
+                            .getState()
+                            .loadChapter(selectedBookId, selectedChapter, {
+                              autoPlay: useAudioModeStore.getState().isPlaying,
+                              bypassCache: true,
+                            })
+                        }
+                      >
+                        <RefreshCwIcon className={cn("size-3", isLoadingChapter && "animate-spin")} />
+                      </Button>
+                    )}
+
+                    {chapterBundle && chapterBundle.canPersistOffline && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={isSavingOffline}
+                        className={cn(
+                          "h-7 gap-1 text-[0.68rem]",
+                          isCurrentChapterSavedOffline &&
+                            "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                        )}
+                        title={
+                          isCurrentChapterSavedOffline
+                            ? "Saved offline (authorized in /download/list) — click to remove"
+                            : "Save this chapter for offline playback (authorized in /download/list)"
+                        }
+                        onClick={() => {
+                          if (isCurrentChapterSavedOffline) {
+                            void useAudioModeStore.getState().removeCurrentChapterOffline()
+                          } else {
+                            void useAudioModeStore
+                              .getState()
+                              .saveCurrentChapterOffline()
+                              .then((ok) => {
+                                if (ok) {
+                                  toast.success("Chapter saved offline", {
+                                    description: `${chapterBundle.bookName} ${chapterBundle.chapter} is ready for offline playback.`,
+                                  })
+                                }
+                              })
+                          }
+                        }}
+                      >
+                        {isSavingOffline ? (
+                          <Loader2Icon className="size-3 animate-spin" />
+                        ) : isCurrentChapterSavedOffline ? (
+                          <CheckCircle2Icon className="size-3" />
+                        ) : (
+                          <DownloadIcon className="size-3" />
+                        )}
+                        {isSavingOffline
+                          ? "Saving…"
+                          : isCurrentChapterSavedOffline
+                            ? "Saved Offline"
+                            : "Save Offline"}
+                      </Button>
+                    )}
+
                     <Button
                       size="xs"
-                      variant="outline"
-                      className="h-7 gap-1 text-xs"
+                      variant={isBroadcastLive && isPlaying ? "default" : "outline"}
+                      className={cn(
+                        "h-7 gap-1.5 text-xs font-semibold",
+                        isBroadcastLive && isPlaying
+                          ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                          : "border-emerald-500/45 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                      )}
+                      disabled={!chapterBundle || isLoadingChapter}
                       onClick={() => {
-                        const verseData = useAudioModeStore.getState().deriveCurrentVerseRenderData()
-                        if (useBroadcastStore.getState().currentMedia) {
-                          useBroadcastStore.getState().setCurrentMedia(null)
-                        }
-                        useBroadcastStore.getState().setLive(true)
-                        if (verseData) {
-                          useBroadcastStore.getState().setLiveVerse(verseData)
+                        const readyToView = useAudioModeStore
+                          .getState()
+                          .sendToLive({ startPlayback: true })
+                        if (readyToView) {
+                          useAudioModeStore.getState().setConsoleOpen(false)
+                          toast.success("Audio Bible Autopilot is Live", {
+                            description:
+                              "Preview, Live Display, Projector/NDI, and the main Bible panel now follow verses & chapters automatically.",
+                          })
                         }
                       }}
                     >
-                      <TvIcon className="size-3" />
-                      Send to Live &amp; NDI
+                      <RadioIcon className={cn("size-3", isBroadcastLive && isPlaying && "animate-pulse")} />
+                      {isBroadcastLive && isPlaying
+                        ? "Live · View Dashboard"
+                        : chapterBundle?.audioUrl
+                          ? "Send to Live & Play"
+                          : "Send to Live & NDI"}
                     </Button>
                   </div>
                 </div>
@@ -767,7 +935,7 @@ export function AudioModeConsole() {
                       variant="ghost"
                       className="h-7 w-7"
                       title="Next Chapter"
-                      onClick={() => void useAudioModeStore.getState().nextChapter(false)}
+                      onClick={() => void useAudioModeStore.getState().nextChapter()}
                     >
                       <ChevronRightIcon className="size-3.5" />
                     </Button>
@@ -916,6 +1084,7 @@ export function AudioModeConsole() {
                         return (
                           <div
                             key={`${v.verseLabel}-${idx}`}
+                            id={`audio-console-verse-${idx}`}
                             onClick={() => useAudioModeStore.getState().selectVerseManually(idx)}
                             className={cn(
                               "flex cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",

@@ -21,9 +21,9 @@ export const BIBLE_BRAIN_SOURCE_CREDIT = "Source: Faith Comes By Hearing / Bible
 const WINDOW_MS = 5 * 60 * 1000
 const MAX_REQUESTS_PER_WINDOW = 1400
 const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000
-const DEFAULT_REQUEST_TIMEOUT_MS = 12_000
-const FAST_METADATA_TIMEOUT_MS = 3_500
-const CHAPTER_TIMESTAMPS_TIMEOUT_MS = 6_000
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000
+const FAST_METADATA_TIMEOUT_MS = 4_500
+const CHAPTER_TIMESTAMPS_TIMEOUT_MS = 12_000
 const DEFAULT_ESTIMATED_CHAPTER_BYTES = 2_400_000 // ~2.4 MB typical 3-min 64kbps MP3 chapter
 
 const USFM_TO_BOOK_NUMBER: Record<string, number> = {
@@ -46,9 +46,11 @@ const NT_BOOKS = new Set([
 
 export function resolveBuildTimeBibleBrainKey(): string {
   try {
-    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    const key = env?.BIBLE_BRAIN_API_KEY || env?.VITE_BIBLE_BRAIN_API_KEY || ""
-    return key.trim()
+    const key =
+      import.meta.env?.BIBLE_BRAIN_API_KEY ||
+      import.meta.env?.VITE_BIBLE_BRAIN_API_KEY ||
+      ""
+    return String(key).trim()
   } catch {
     return ""
   }
@@ -233,6 +235,22 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     return AUDIO_LANGUAGES_SEED
   }
 
+  public invalidateCatalogCache(scope: "languages" | "bibles" | "chapter" | "all" = "all"): void {
+    this.inflight.clear()
+    if (scope === "languages" || scope === "all") {
+      this.languagesCache = null
+    }
+    if (scope === "bibles" || scope === "all") {
+      this.biblesByLangCache.clear()
+      this.bibleDetailCache.clear()
+      this.downloadableSetCache = null
+      this.copyrightCache.clear()
+    }
+    if (scope === "chapter" || scope === "all") {
+      this.sessionChapterBuffer.clear()
+    }
+  }
+
   public clearMemoryCaches(): void {
     this.inflight.clear()
     this.languagesCache = null
@@ -240,7 +258,7 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     this.bibleDetailCache.clear()
     this.copyrightCache.clear()
     this.downloadableSetCache = null
-    this.permittedOfflineCache.clear()
+    // Rule 9: strictly wipe ephemeral stream-only buffer; only /download/list-permitted entries remain eligible offline.
     this.sessionChapterBuffer.clear()
   }
 
@@ -335,9 +353,22 @@ export class BibleBrainProvider implements AudioScriptureProvider {
 
       const directUrl = buildUrl(this.baseUrl, true)
       let attempt = 0
+      let transientRetries = 0
       while (true) {
         await this.enforceRateWindow()
-        const response = await this.fetchWithTimeout(directUrl.toString(), timeoutMs)
+        let response: Response
+        try {
+          response = await this.fetchWithTimeout(directUrl.toString(), timeoutMs)
+        } catch (err) {
+          const isAbortTimeout =
+            err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")
+          if (isAbortTimeout && transientRetries < 1) {
+            transientRetries += 1
+            await this.sleepFn(this.baseBackoffMs)
+            continue
+          }
+          throw err
+        }
 
         if (response.status === 429) {
           if (attempt >= this.maxRetries) {
@@ -353,6 +384,12 @@ export class BibleBrainProvider implements AudioScriptureProvider {
               : this.baseBackoffMs * Math.pow(2, attempt)
           attempt += 1
           await this.sleepFn(delayMs)
+          continue
+        }
+
+        if (response.status >= 502 && response.status <= 504 && transientRetries < 1) {
+          transientRetries += 1
+          await this.sleepFn(this.baseBackoffMs)
           continue
         }
 

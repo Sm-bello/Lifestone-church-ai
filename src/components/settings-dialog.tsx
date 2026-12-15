@@ -594,8 +594,9 @@ function ApiKeysSection() {
       if (!audioStore.enabled) {
         void audioStore.toggleAudioMode(true)
       } else {
+        audioStore.seedLanguagesIfEmpty()
         audioStore.setConsoleOpen(true)
-        void audioStore.loadLanguages()
+        void audioStore.loadLanguages(false, true)
       }
     }
   }
