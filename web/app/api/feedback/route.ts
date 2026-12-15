@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.3",
+  id: "cmd-release-alert-v1.3.4",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V133",
+  signature: "LS-CMD-OFFICIAL-V134",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.3",
-  text: "New Build in Town — Lifestone v1.3.3 is now live! Fixes WebView2 CORS 403 update checks via native Rust GitHub release detection so future updates always pop up reliably, plus 3-step Book → Chapter → Verse search, instant Audio Mode & ~19–24 MB Smart Updates.",
-  timestamp: 1765745000000,
+  releaseVersion: "1.3.4",
+  text: "New Build in Town — Lifestone v1.3.4 is now live! Adds hymn #2938 'Praise God, From Whom All Blessings Flow (Doxology)' via ~19–24 MB Smart In-App Delta Updates, native CORS-free update detection, 3-step quick search & instant Audio Mode.",
+  timestamp: 1765770000000,
 };
 
 export async function GET() {

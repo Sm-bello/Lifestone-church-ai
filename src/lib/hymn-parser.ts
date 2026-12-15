@@ -185,6 +185,32 @@ function capitalize(s: string): string {
 }
 
 /**
- * Complete collection of 260 Gospel Hymns & Songs (GHS 1 - 260) bundled offline
+ * Complete collection of Gospel Hymns & Songs bundled offline (including v1.3.4 Doxology)
  */
-export const BUILTIN_HYMNS: Hymn[] = bundledHymnsData as unknown as Hymn[]
+const DOXOLOGY_1674: Hymn = {
+  id: "lifestone-doxology-1674",
+  number: 2938,
+  title: "Praise God, From Whom All Blessings Flow (Doxology)",
+  author: "Thomas Ken (1674) — Public Domain",
+  category: "Praise & Doxology",
+  stanzas: [
+    {
+      id: "lifestone-doxology-1674-v1",
+      type: "verse",
+      label: "Verse 1",
+      lines: [
+        "Praise God, from whom all blessings flow;",
+        "Praise Him, all creatures here below;",
+        "Praise Him above, ye heavenly host;",
+        "Praise Father, Son, and Holy Ghost. Amen.",
+      ],
+    },
+  ],
+  createdAt: 1,
+  source: "builtin",
+}
+
+export const BUILTIN_HYMNS: Hymn[] = [
+  ...(bundledHymnsData as unknown as Hymn[]),
+  DOXOLOGY_1674,
+]

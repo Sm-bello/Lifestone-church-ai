@@ -321,16 +321,16 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.3 */}
+            {/* Feature Spotlight Card for v1.3.4 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.3 • Native Smart Updater &amp; Stepped Search
+                  What&apos;s New in v1.3.4 • Doxology Hymn (#2938) &amp; Smart Updater
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Zero-CORS Release Detection, 3-Step Quick Search &amp; Instant Audio Mode
+                Praise God, From Whom All Blessings Flow (Doxology) + Live Smart Updates
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">

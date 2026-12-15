@@ -93,4 +93,13 @@ Chorus Line 1
     expect(useHymnStore.getState().activeStanzaId).toBeNull()
     expect(setLiveVerseSpy).toHaveBeenCalledWith(null)
   })
+
+  it("includes the v1.3.4 Doxology hymn in built-in hymns", () => {
+    const doxology = useHymnStore
+      .getState()
+      .hymns.find((h) => h.id === "lifestone-doxology-1674")
+    expect(doxology).toBeDefined()
+    expect(doxology?.number).toBe(2938)
+    expect(doxology?.source).toBe("builtin")
+  })
 })
