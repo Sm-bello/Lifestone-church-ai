@@ -14,7 +14,7 @@ import type { ReleaseAsset, SmartUpdatePlan, UpdateInfo } from "@/types/update"
 const GITHUB_API_LATEST =
   "https://api.github.com/repos/calvaryarmies/Lifestone-church-ai/releases/latest"
 const STORAGE_KEY = "lifestone_latest_update"
-const FALLBACK_VERSION = "1.3.6"
+const FALLBACK_VERSION = "1.3.7"
 
 interface GitHubLatestReleaseWire {
   tag_name?: string

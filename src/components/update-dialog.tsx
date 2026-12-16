@@ -322,41 +322,43 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.6 */}
+            {/* Feature Spotlight Card for v1.3.7 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.6 • Add/Re-install &amp; Audio Autopilot
+                  What&apos;s New in v1.3.7 • World Mode Live &amp; Audio Fixes
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Keep-Sessions Add/Re-install Installer + Baked Audio Bible Key &amp; Autopilot
+                438 Offline World Mode Bible Packs + Smarter Audio Bible Playback
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
-                  <span className="text-amber-400">📖</span>
+                  <span className="text-emerald-400">🌍</span>
                   <span>
-                    <strong>3-Step Quick Search:</strong> Type full book names or
-                    abbreviations (like <code>Neh</code>) without getting cut off,
-                    then step cleanly into <strong>Chapter &gt;</strong> and{" "}
-                    <strong>Verse &gt;</strong> with Enter or click.
+                    <strong>438 Live World Mode Packs (Standard &amp; Lite):</strong>{" "}
+                    All cleared regional Bible packs are now hosted on GitHub Releases
+                    with synced SHA-256 verification and automatic catalog refresh when
+                    you open World Mode — zero API key required.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-emerald-400">⚡</span>
+                  <span className="text-amber-400">🎧</span>
                   <span>
-                    <strong>Instant Audio Mode &amp; Next-Chapter Prefetch:</strong>{" "}
-                    100+ languages appear immediately on open with live search,
-                    non-blocking streaming, HDMI audio routing &amp; Cloudflare Edge
-                    cache support.
+                    <strong>Audio Bible Playback Fixes &amp; Coverage Badges:</strong>{" "}
+                    Adds authenticated <code>.m3u8</code> MP3 playlist playback (e.g.
+                    Yoruba), same-Bible sibling audio fallback, mixed-testament matching,
+                    clear <strong>Full Audio / NT Audio / Audio Portions</strong> badges,
+                    and a quick <strong>Jump to Matthew 1</strong> shortcut.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-cyan-400">🚀</span>
                   <span>
-                    <strong>Dual-Edition Smart Updates:</strong> Upgrade in-app in{" "}
-                    ~19–24 MB while keeping local AI models &amp; Bible DB vaulted.
+                    <strong>Keep-Sessions Add/Re-install Smart Updates:</strong>{" "}
+                    Upgrade in-app in ~19–24 MB while keeping local AI models, Bible DB,
+                    themes, and saved sessions intact.
                   </span>
                 </li>
               </ul>

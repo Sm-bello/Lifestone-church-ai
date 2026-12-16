@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  appendBibleBrainAuthIfNeeded,
   BibleBrainProvider,
+  filesetMatchesTestament,
   findActiveVerseIndexAtTime,
+  getAudioCoverageLabel,
   isMainMp3DaFileset,
+  parseM3u8AudioSegments,
 } from "./bible-brain-provider"
 import {
   resetDefaultAudioScriptureProvider,
@@ -60,6 +64,7 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
       selectedBookId: null,
       selectedChapter: 1,
       chapterBundle: null,
+      activeSegmentIndex: 0,
       activeVerseIndex: 0,
       lastProjectedVerse: null,
       isPlaying: false,
@@ -796,5 +801,125 @@ describe("Audio Mode — BibleBrainProvider & Store", () => {
     ])
     expect(useAudioModeStore.getState().selectedChapter).toBe(2)
     expect(chapter2FetchCount).toBeGreaterThanOrEqual(1)
+  })
+
+  it("matches NTPOTP testaments, appends auth to 4.dbt.io m3u8 playlists, expands MP3 HLS segments, falls back to sibling filesets on 404, and labels audio coverage accurately", async () => {
+    expect(filesetMatchesTestament("NTPOTP", true)).toBe(true)
+    expect(filesetMatchesTestament("NTPOTP", false)).toBe(true)
+    expect(filesetMatchesTestament("NT", false)).toBe(false)
+    expect(filesetMatchesTestament("C", false)).toBe(true)
+
+    expect(
+      getAudioCoverageLabel({
+        audioFilesets: [{ id: "A", type: "audio", size: "NT" }],
+      })
+    ).toBe("NT Audio")
+    expect(
+      getAudioCoverageLabel({
+        audioFilesets: [
+          { id: "A", type: "audio", size: "OT" },
+          { id: "B", type: "audio", size: "NT" },
+        ],
+      })
+    ).toBe("Full Audio")
+    expect(
+      getAudioCoverageLabel({
+        audioFilesets: [{ id: "A", type: "audio", size: "NTPOTP" }],
+      })
+    ).toBe("Audio Portions")
+
+    const authed = appendBibleBrainAuthIfNeeded(
+      "https://4.dbt.io/api/bible/filesets/YORDOAP1DA/JHN-1--/playlist.m3u8",
+      "my-key"
+    )
+    expect(authed).toContain("v=4")
+    expect(authed).toContain("key=my-key")
+
+    const playlist = [
+      "#EXTM3U",
+      "#EXTINF:100.0,",
+      "https://d1gd73roq7kqw6.cloudfront.net/audio/seg1.mp3?Expires=123",
+      "#EXTINF:80.5,",
+      "https://d1gd73roq7kqw6.cloudfront.net/audio/seg2.mp3?Expires=123",
+      "#EXT-X-ENDLIST",
+    ].join("\n")
+    const segs = parseM3u8AudioSegments(playlist, authed)
+    expect(segs).toHaveLength(2)
+    expect(segs[0]?.startSec).toBe(0)
+    expect(segs[1]?.startSec).toBe(100)
+
+    // MPEG-TS playlists cannot play natively in Chromium <audio> -> returns []
+    expect(parseM3u8AudioSegments("#EXTM3U\n#EXTINF:10,\nhttps://cdn.example.com/a.ts", authed)).toEqual([])
+
+    // Sibling fallback: 1DA returns 404, 2DA returns m3u8 playlist with 2 MP3 segments
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const u = String(input)
+      if (u.includes("/languages")) return jsonResponse({ data: [{ iso: "yor", name: "Yoruba", autonym: "Yorùbá", bibles: 1 }] })
+      if (u.includes("/download/list")) return jsonResponse({ data: [] })
+      if (u.includes("/bibles/YORDOA")) {
+        return jsonResponse({
+          data: {
+            abbr: "YORDOA",
+            name: "Yoruba Audio",
+            iso: "yor",
+            alphabet: { script: "Latn", direction: "ltr" },
+            filesets: {
+              "dbp-prod": [
+                { id: "YORDOAP1DA", type: "audio", size: "NTP", codec: "mp3" },
+                { id: "YORDOAP2DA", type: "audio_drama", size: "NTP", codec: "mp3" },
+              ],
+            },
+            books: [{ book_id: "JHN", name: "John", chapters: [1, 2], testament: "NT" }],
+          },
+        })
+      }
+      if (u.includes("/copyright")) return jsonResponse({ data: [] })
+      if (u.includes("/timestamps/")) return jsonResponse({ data: [] })
+      if (u.includes("/bibles/filesets/YORDOAP1DA/JHN/1")) {
+        return new Response("Not Found", { status: 404 })
+      }
+      if (u.includes("/bibles/filesets/YORDOAP2DA/JHN/1")) {
+        return jsonResponse({
+          data: [{ path: "https://4.dbt.io/api/bible/filesets/YORDOAP2DA/JHN-1--/playlist.m3u8" }],
+        })
+      }
+      if (u.includes("playlist.m3u8") && u.includes("key=test-key")) {
+        return new Response(playlist, { status: 200, headers: { "Content-Type": "application/x-mpegURL" } })
+      }
+      if (u.includes("/bibles/filesets/YORDOAP2DA/JHN/2")) {
+        return jsonResponse({ data: [{ path: "https://cdn.example.com/JHN_2.mp3", duration: 90 }] })
+      }
+      return new Response("Not Found", { status: 404 })
+    })
+
+    setAudioScriptureProvider(
+      new BibleBrainProvider({
+        getApiKey: () => "test-key",
+        fetchFn: fetchMock as unknown as typeof fetch,
+      })
+    )
+
+    await useAudioModeStore.getState().toggleAudioMode(true)
+    await useAudioModeStore.getState().selectBible("YORDOA")
+    const b1 = useAudioModeStore.getState().chapterBundle!
+    expect(b1.audioFilesetId).toBe("YORDOAP2DA")
+    expect(b1.audioSegments).toHaveLength(2)
+    expect(b1.audioUrl).toContain("seg1.mp3")
+
+    // Finishing segment 0 advances to segment 1 inside the SAME chapter (not chapter 2)
+    useAudioModeStore.setState({ hasAcknowledgedDataWarning: true, isPlaying: true })
+    await useAudioModeStore.getState().onChapterEnded()
+    expect(useAudioModeStore.getState().selectedChapter).toBe(1)
+    expect(useAudioModeStore.getState().activeSegmentIndex).toBe(1)
+    expect(useAudioModeStore.getState().isPlaying).toBe(true)
+
+    // Cumulative timestamp reporting adds segment startSec (100 + 25 = 125)
+    useAudioModeStore.getState().onAudioTimeUpdate(25, 80.5)
+    expect(useAudioModeStore.getState().currentTimeSec).toBe(125)
+
+    // Finishing final segment 1 advances into chapter 2 and resets activeSegmentIndex to 0
+    await useAudioModeStore.getState().onChapterEnded()
+    expect(useAudioModeStore.getState().selectedChapter).toBe(2)
+    expect(useAudioModeStore.getState().activeSegmentIndex).toBe(0)
   })
 })

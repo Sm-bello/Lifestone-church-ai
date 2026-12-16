@@ -69,13 +69,21 @@ export interface AudioTimestampEntry {
   timestampSec: number
 }
 
+export interface AudioChapterSegment {
+  url: string
+  durationSec: number
+  startSec: number
+}
+
 export interface AudioChapterBundle {
   bibleId: string
   bookId: string
   bookName: string
   chapter: number
-  /** Direct HTTPS MP3 stream URL or ephemeral in-memory blob: URL; null if text-only */
+  /** Direct HTTPS MP3 stream URL (or first segment of an HLS MP3 playlist) or ephemeral in-memory blob: URL; null if text-only */
   audioUrl: string | null
+  /** Optional sequential direct-audio segments expanded from a Bible Brain HLS `.m3u8` MP3 playlist */
+  audioSegments?: AudioChapterSegment[]
   audioFilesetId: string | null
   textFilesetId: string | null
   verses: AudioVerseItem[]

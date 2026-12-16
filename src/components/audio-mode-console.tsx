@@ -52,7 +52,7 @@ import { useAudioOutputs } from "@/hooks/use-audio-outputs"
 import { openSettings } from "@/lib/settings-dialog"
 import { formatBytesCompact } from "@/data/world-regions"
 import { resolveScriptTypography } from "@/lib/scripture-typography"
-import { BIBLE_BRAIN_SOURCE_CREDIT } from "@/lib/bible-brain-provider"
+import { BIBLE_BRAIN_SOURCE_CREDIT, getAudioCoverageLabel } from "@/lib/bible-brain-provider"
 import { makeAudioChapterKey } from "@/lib/audio-mode-offline"
 import { cn } from "@/lib/utils"
 
@@ -71,6 +71,9 @@ export function AudioModeHeaderControl() {
   const enabled = useAudioModeStore((s) => s.enabled)
   const selectedBible = useAudioModeStore((s) => s.selectedBible)
   const chapterBundle = useAudioModeStore((s) => s.chapterBundle)
+  const activeSegmentIndex = useAudioModeStore((s) => s.activeSegmentIndex)
+  const activeAudioSrc =
+    chapterBundle?.audioSegments?.[activeSegmentIndex]?.url ?? chapterBundle?.audioUrl ?? null
   const isPlaying = useAudioModeStore((s) => s.isPlaying)
   const volume = useAudioModeStore((s) => s.volume)
   const playbackRate = useAudioModeStore((s) => s.playbackRate)
@@ -95,7 +98,7 @@ export function AudioModeHeaderControl() {
         })
       }
     })
-  }, [audioOutputDeviceId, chapterBundle?.audioUrl])
+  }, [audioOutputDeviceId, activeAudioSrc])
 
   // Sync volume & playback rate
   useEffect(() => {
@@ -103,7 +106,7 @@ export function AudioModeHeaderControl() {
     if (!el) return
     el.volume = volume
     el.playbackRate = playbackRate
-  }, [volume, playbackRate, chapterBundle?.audioUrl])
+  }, [volume, playbackRate, activeAudioSrc])
 
   // Apply explicit timestamp seek requests
   useEffect(() => {
@@ -123,7 +126,7 @@ export function AudioModeHeaderControl() {
   useEffect(() => {
     const el = audioRef.current
     if (!el) return
-    const nextUrl = chapterBundle?.audioUrl ?? null
+    const nextUrl = activeAudioSrc
     if (!enabled || !nextUrl) {
       el.pause()
       lastAudioSrcRef.current = null
@@ -140,12 +143,20 @@ export function AudioModeHeaderControl() {
       el.play().catch((err: unknown) => {
         if (err instanceof Error && err.name === "AbortError") return
         if (lastAudioSrcRef.current !== nextUrl) return
+        if (err instanceof Error && err.name === "NotSupportedError" && navigator.onLine !== false) {
+          useAudioModeStore
+            .getState()
+            .handlePlaybackUnsupported(
+              "This Bible chapter's audio stream format cannot play here — try another Bible version (e.g., ESV, KJV, or NLT)."
+            )
+          return
+        }
         useAudioModeStore.getState().handleNetworkDrop()
       })
     } else {
       el.pause()
     }
-  }, [enabled, isPlaying, chapterBundle?.audioUrl])
+  }, [enabled, isPlaying, activeAudioSrc])
 
   // Automatic online recovery listener when network returns mid-service
   useEffect(() => {
@@ -174,10 +185,10 @@ export function AudioModeHeaderControl() {
 
   return (
     <div data-tour="audio-mode-toggle" className="flex items-center gap-1">
-      {enabled && chapterBundle?.audioUrl && (
+      {enabled && activeAudioSrc && (
         <audio
           ref={audioRef}
-          src={chapterBundle.audioUrl}
+          src={activeAudioSrc}
           preload="metadata"
           onTimeUpdate={(e) => {
             const el = e.currentTarget
@@ -208,6 +219,19 @@ export function AudioModeHeaderControl() {
             const mediaErr = e.currentTarget.error
             if (mediaErr && mediaErr.code === 1 /* MEDIA_ERR_ABORTED */) return
             if (!useAudioModeStore.getState().chapterBundle?.audioUrl) return
+            if (
+              mediaErr &&
+              mediaErr.code === 4 /* MEDIA_ERR_SRC_NOT_SUPPORTED */ &&
+              typeof navigator !== "undefined" &&
+              navigator.onLine !== false
+            ) {
+              useAudioModeStore
+                .getState()
+                .handlePlaybackUnsupported(
+                  "This chapter's audio stream format cannot play in Windows — try another Bible version or book."
+                )
+              return
+            }
             useAudioModeStore.getState().handleNetworkDrop()
           }}
         />
@@ -675,6 +699,14 @@ export function AudioModeConsole() {
                                 Downloadable
                               </Badge>
                             )}
+                            {(() => {
+                              const cov = getAudioCoverageLabel(b)
+                              return cov ? (
+                                <Badge variant="outline" className="h-4 border-border/70 px-1.5 text-[0.58rem] text-muted-foreground">
+                                  {cov}
+                                </Badge>
+                              ) : null
+                            })()}
                           </div>
                         </button>
                       )
@@ -1074,9 +1106,41 @@ export function AudioModeConsole() {
                       className="space-y-1"
                     >
                       {!chapterBundle.audioUrl && (
-                        <div className="mb-2 flex items-center gap-1.5 rounded border border-border/60 bg-muted/30 px-2.5 py-1 text-[0.68rem] text-muted-foreground">
-                          <BookOpenIcon className="size-3" />
-                          <span>Text only for this chapter — click any verse to display on screen.</span>
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[0.68rem] text-amber-200">
+                          <span className="inline-flex items-center gap-1.5">
+                            <BookOpenIcon className="size-3 shrink-0" />
+                            <span>
+                              {selectedBible.capabilities.hasAudio
+                                ? getAudioCoverageLabel(selectedBible) === "NT Audio"
+                                  ? "Bible Brain only provides New Testament audio for this version — click any verse manually or switch to a New Testament book."
+                                  : "Bible Brain does not include an audio recording for this specific book/chapter — click any verse manually or pick another book."
+                                : "Text only version (no audio recording available from Bible Brain) — click any verse to display on screen."}
+                            </span>
+                          </span>
+                          {selectedBible.capabilities.hasAudio &&
+                            getAudioCoverageLabel(selectedBible) === "NT Audio" &&
+                            selectedBookMeta?.testament.toUpperCase() !== "NT" && (() => {
+                              const firstNt = selectedBible.books.find(
+                                (b) => b.testament.toUpperCase() === "NT"
+                              )
+                              return firstNt ? (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  className="h-6 border-amber-400/50 bg-amber-500/15 px-2 text-[0.62rem] text-amber-100 hover:bg-amber-500/25"
+                                  onClick={() =>
+                                    void useAudioModeStore
+                                      .getState()
+                                      .loadChapter(firstNt.bookId, firstNt.chapters[0] ?? 1, {
+                                        autoPlay: false,
+                                      })
+                                  }
+                                >
+                                  Jump to {firstNt.name} {firstNt.chapters[0] ?? 1}
+                                </Button>
+                              ) : null
+                            })()}
                         </div>
                       )}
                       {chapterBundle.verses.map((v, idx) => {

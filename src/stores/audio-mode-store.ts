@@ -175,6 +175,7 @@ export interface AudioModeState {
   // Active chapter playback & fallbacks
   isLoadingChapter: boolean
   chapterBundle: AudioChapterBundle | null
+  activeSegmentIndex: number
   activeVerseIndex: number
   lastProjectedVerse: VerseRenderData | null
   isPlaying: boolean
@@ -226,6 +227,7 @@ export interface AudioModeState {
   prevChapter: () => Promise<void>
   nextChapter: (autoPlay?: boolean) => Promise<void>
   handleNetworkDrop: (reason?: string) => void
+  handlePlaybackUnsupported: (message: string) => void
   retryAfterReconnect: () => Promise<void>
   deriveCurrentVerseRenderData: () => VerseRenderData | null
 }
@@ -281,6 +283,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
 
   isLoadingChapter: false,
   chapterBundle: null,
+  activeSegmentIndex: 0,
   activeVerseIndex: 0,
   lastProjectedVerse: null,
   isPlaying: false,
@@ -444,6 +447,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
         isSavingOffline: false,
         pendingPlayConfirmation: false,
         chapterBundle: s.chapterBundle?.canPersistOffline ? s.chapterBundle : null,
+        activeSegmentIndex: 0,
         currentTimeSec: 0,
         seekRequestSec: null,
         isOfflineDrop: false,
@@ -651,6 +655,7 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       selectedChapter: chapter,
       isLoadingChapter: true,
       isPlaying: false,
+      activeSegmentIndex: 0,
       currentTimeSec: 0,
       durationSec: 0,
       seekRequestSec: null,
@@ -838,12 +843,24 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
 
   clearSeekRequest: () => set({ seekRequestSec: null }),
 
-  onAudioTimeUpdate: (currentTimeSec, durationSec) => {
+  onAudioTimeUpdate: (rawTimeSec, rawDurationSec) => {
     const s = get()
     if (!s.enabled || !s.chapterBundle) return
+    const segments = s.chapterBundle.audioSegments
+    const activeSeg =
+      segments && segments.length > 1
+        ? segments[Math.min(s.activeSegmentIndex, segments.length - 1)]
+        : null
+    const currentTimeSec = activeSeg ? activeSeg.startSec + rawTimeSec : rawTimeSec
+    const totalSegDuration =
+      segments && segments.length > 1
+        ? segments.reduce((sum, seg) => sum + (seg.durationSec || 0), 0)
+        : 0
     const nextDuration =
-      durationSec !== undefined && Number.isFinite(durationSec) && durationSec > 0
-        ? durationSec
+      totalSegDuration > 0
+        ? totalSegDuration
+        : rawDurationSec !== undefined && Number.isFinite(rawDurationSec) && rawDurationSec > 0
+        ? rawDurationSec
         : s.durationSec
 
     if (s.chapterBundle.timestamps.length > 0) {
@@ -873,6 +890,15 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       return
     }
     if (s.isLoadingChapter) return
+    const segments = s.chapterBundle?.audioSegments
+    if (segments && s.activeSegmentIndex + 1 < segments.length) {
+      set({
+        activeSegmentIndex: s.activeSegmentIndex + 1,
+        seekRequestSec: null,
+        isPlaying: true,
+      })
+      return
+    }
     await get().nextChapter(true)
   },
 
@@ -985,6 +1011,17 @@ export const useAudioModeStore = create<AudioModeState>((set, get) => ({
       lastProjectedVerse: currentRendered,
       offlineRetryBookId: s.offlineRetryBookId ?? s.selectedBookId,
       offlineRetryChapter: s.offlineRetryChapter ?? s.selectedChapter,
+    })
+  },
+
+  handlePlaybackUnsupported: (message) => {
+    const s = get()
+    const currentRendered = s.deriveCurrentVerseRenderData() ?? s.lastProjectedVerse
+    set({
+      isPlaying: false,
+      isOfflineDrop: false,
+      errorMessage: message,
+      lastProjectedVerse: currentRendered,
     })
   },
 

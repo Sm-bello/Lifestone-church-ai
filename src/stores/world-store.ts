@@ -178,7 +178,12 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
   isInspectingImport: false,
   packsDir: "",
 
-  setPickerOpen: (isPickerOpen) => set({ isPickerOpen }),
+  setPickerOpen: (isPickerOpen) => {
+    set({ isPickerOpen })
+    if (isPickerOpen && (!get().catalog || get().catalogFromCache) && !get().isCatalogLoading) {
+      void get().fetchCatalog()
+    }
+  },
 
   clearImportState: () => set({ importPreview: null, importError: null, isInspectingImport: false }),
 
@@ -262,7 +267,7 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
       if (openPickerOnEnable || !s.language) {
         set({ isPickerOpen: true })
       }
-      if (!get().catalog) {
+      if ((!get().catalog || get().catalogFromCache) && !get().isCatalogLoading) {
         void get().fetchCatalog()
       }
     }

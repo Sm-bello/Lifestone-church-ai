@@ -121,8 +121,8 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Add/Re-install Updater, Baked Audio Bible Key & Autonomous Audio Autopilot'
-          releaseBody: '⚡ New in v__VERSION__: Windows installer now defaults to Add/Re-install (keeps all settings, themes, AI models & saved sessions intact), built-in Audio Bible API key baked cleanly behind masked Allow Key consent, cache-bypass refresh & /download/list offline chapter saving, and Audio Bible Autopilot where Send to Live overrides Preview, Live Display, Projector/NDI, and the main Bible panel while auto-advancing verses & chapters.'
+          releaseName: 'Lifestone v__VERSION__ — 438 Live World Mode Packs & Audio Bible Playback Fixes'
+          releaseBody: '🌍 New in v__VERSION__: All 438 cleared offline World Mode Bible packs are now published across GitHub Releases with synced SHA-256 verification and automatic live catalog refresh on both Standard & Lite (zero API key required). Also fixes silent Audio Bible chapters caused by unauthenticated .m3u8 MP3 playlists (e.g. Yoruba), adds same-Bible sibling audio fileset fallback and mixed-testament matching, adds Full Audio / NT Audio / Audio Portions badges with a Jump to Matthew 1 shortcut, and replaces misleading offline alerts on unsupported streams.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
@@ -197,8 +197,8 @@ jobs:
           BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Native Smart Updater, Stepped Search & Instant Audio Mode'
-          releaseBody: '⚡ New in v__VERSION__: Native CORS-free Smart Update detection, non-interrupting 3-step Book → Chapter → Verse search, instant zero-hang Audio Mode with next-chapter prefetch, HDMI Cable Audio routing, and ~19–24 MB Dual Smart Updates.'
+          releaseName: 'Lifestone v__VERSION__ — 438 Live World Mode Packs & Audio Bible Playback Fixes'
+          releaseBody: '🌍 New in v__VERSION__: All 438 cleared offline World Mode Bible packs published with synced SHA-256 verification and automatic live catalog refresh, plus Audio Bible .m3u8 MP3 playlist playback, same-Bible sibling audio fallback, mixed-testament matching, and audio coverage badges.'
           releaseDraft: false
           prerelease: false
           args: '--target aarch64-apple-darwin'

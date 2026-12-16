@@ -129,7 +129,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_6_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_7_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -137,7 +137,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_6_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_7_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -162,9 +162,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🚀 v1.3.6 Update: Add/Re-install Updater & Autonomous Audio Bible!", {
+        toast("🌍 v1.3.7 Update: 438 Live World Mode Packs & Audio Bible Fixes!", {
           description:
-            "Installer now defaults to Add/Re-install (keeps all sessions & settings), includes the built-in Audio Bible API key, and adds full-screen Audio Autopilot!",
+            "All 438 cleared offline World Mode Bible packs now download cleanly on Standard & Lite with automatic catalog refresh, plus fixed .m3u8/sibling Audio Bible playback & coverage badges.",
           action: {
             label: "What's New",
             onClick: () => {
@@ -495,7 +495,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.6 New Features: Add/Re-install Updater & Autonomous Audio Bible!"
+                    ? "v1.3.7 New Features: 438 Live World Mode Packs & Audio Bible Fixes!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -514,7 +514,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.6 New features: Add/Re-install Updater & Autonomous Audio Bible"
+                      : "v1.3.7 New features: 438 Live World Mode Packs & Audio Bible Fixes"
                   }
                 />
               )}

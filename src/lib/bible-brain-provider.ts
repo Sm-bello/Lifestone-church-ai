@@ -4,6 +4,7 @@ import type {
   AudioBibleSummary,
   AudioBookInfo,
   AudioChapterBundle,
+  AudioChapterSegment,
   AudioCopyrightInfo,
   AudioFilesetInfo,
   AudioLanguageEntry,
@@ -103,17 +104,118 @@ function rankTextFileset(fs: AudioFilesetInfo): number {
 
 function rankAudioFileset(fs: AudioFilesetInfo, timedSet: Set<string>): number {
   let score = 10
-  if (timedSet.has(fs.id.toUpperCase())) score -= 6
-  if (isMainMp3DaFileset(fs)) score -= 4
-  if (fs.type.toLowerCase() === "audio") score -= 1
+  const upper = fs.id.trim().toUpperCase()
+  const typeLower = fs.type.toLowerCase()
+  if (timedSet.has(upper)) score -= 6
+  if (isMainMp3DaFileset(fs)) score -= 5
+  else if (!upper.includes("-OPUS") && !typeLower.includes("stream") && upper.endsWith("DA16")) score -= 4
+  if (typeLower === "audio") score -= 1
+  if (upper.includes("-OPUS")) score += 1
+  if (typeLower.includes("stream")) score += 3
   return score
 }
 
-function filesetMatchesTestament(sizeCode: string, isNt: boolean): boolean {
-  const s = sizeCode.toUpperCase()
-  if (s === "C") return true
-  if (isNt) return s.startsWith("NT")
-  return s.startsWith("OT")
+export function filesetMatchesTestament(sizeCode: string, isNt: boolean): boolean {
+  const s = sizeCode.trim().toUpperCase()
+  if (s === "C" || s === "S") return true
+  if (isNt) return s.includes("NT")
+  return s.includes("OT")
+}
+
+export function getAudioCoverageLabel(
+  bible: Pick<AudioBibleSummary, "audioFilesets">
+): "Full Audio" | "NT Audio" | "OT Audio" | "Audio Portions" | null {
+  if (!bible.audioFilesets || bible.audioFilesets.length === 0) return null
+  let hasFull = false
+  let hasFullOt = false
+  let hasFullNt = false
+  for (const fs of bible.audioFilesets) {
+    const s = fs.size.trim().toUpperCase()
+    if (s === "C" || s === "NTOT" || s === "OTNT") hasFull = true
+    else if (s === "OT") hasFullOt = true
+    else if (s === "NT") hasFullNt = true
+  }
+  if (hasFull || (hasFullOt && hasFullNt)) return "Full Audio"
+  if (hasFullNt && !hasFullOt) return "NT Audio"
+  if (hasFullOt && !hasFullNt) return "OT Audio"
+  return "Audio Portions"
+}
+
+export function appendBibleBrainAuthIfNeeded(url: string, apiKey: string): string {
+  const trimmed = url.trim()
+  if (!trimmed || !apiKey) return trimmed
+  try {
+    const u = new URL(trimmed)
+    if (u.hostname.toLowerCase() === "4.dbt.io") {
+      if (!u.searchParams.has("v")) u.searchParams.set("v", "4")
+      if (!u.searchParams.has("key")) u.searchParams.set("key", apiKey)
+      return u.toString()
+    }
+  } catch {
+    // Return original URL if not parseable
+  }
+  return trimmed
+}
+
+const DIRECT_AUDIO_EXT_RE = /\.(mp3|m4a|aac|opus|ogg|webm)(?:$|[?#])/i
+
+/**
+ * Expands a Bible Brain HLS `.m3u8` playlist (e.g. `YORDOAP1DA`) whose media segments are
+ * direct signed `.mp3`/`.m4a`/`.opus` URLs so Windows WebView2 plays them natively without HLS plugins.
+ * Returns `[]` if the playlist contains `.ts` transport segments or cannot be parsed.
+ */
+export function parseM3u8AudioSegments(
+  playlistText: string,
+  baseUrl: string
+): AudioChapterSegment[] {
+  const lines = playlistText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const segments: AudioChapterSegment[] = []
+  let pendingDuration = 0
+  let cursorSec = 0
+
+  for (const line of lines) {
+    if (line.startsWith("#EXTINF:")) {
+      const val = Number.parseFloat(line.slice("#EXTINF:".length).split(",")[0] ?? "0")
+      pendingDuration = Number.isFinite(val) && val > 0 ? val : 0
+      continue
+    }
+    if (line.startsWith("#")) continue
+    let resolved = line
+    try {
+      resolved = new URL(line, baseUrl).toString()
+    } catch {
+      continue
+    }
+    if (!DIRECT_AUDIO_EXT_RE.test(resolved)) {
+      // Non-direct segment (e.g. MPEG-TS .ts) cannot play cleanly in Chromium <audio>
+      return []
+    }
+    segments.push({
+      url: resolved,
+      durationSec: pendingDuration,
+      startSec: cursorSec,
+    })
+    cursorSec += pendingDuration
+    pendingDuration = 0
+  }
+  return segments
+}
+
+export function getRankedFilesetsForBook(
+  filesets: AudioFilesetInfo[],
+  bookId: string,
+  preferMainMp3Da = false,
+  timedSet?: Set<string>
+): AudioFilesetInfo[] {
+  if (filesets.length === 0) return []
+  const isNt = NT_BOOKS.has(bookId.toUpperCase())
+  const matching = filesets.filter((f) => filesetMatchesTestament(f.size, isNt))
+  const pool = matching.length > 0 ? matching : filesets
+  if (!preferMainMp3Da) {
+    return [...pool].sort((a, b) => rankTextFileset(a) - rankTextFileset(b))
+  }
+  const tSet = timedSet ?? new Set<string>()
+  return [...pool].sort((a, b) => rankAudioFileset(a, tSet) - rankAudioFileset(b, tSet))
 }
 
 export function selectFilesetForBook(
@@ -122,15 +224,7 @@ export function selectFilesetForBook(
   preferMainMp3Da = false,
   timedSet?: Set<string>
 ): AudioFilesetInfo | null {
-  if (filesets.length === 0) return null
-  const isNt = NT_BOOKS.has(bookId.toUpperCase())
-  const matching = filesets.filter((f) => filesetMatchesTestament(f.size, isNt))
-  const pool = matching.length > 0 ? matching : filesets
-  if (!preferMainMp3Da) {
-    return [...pool].sort((a, b) => rankTextFileset(a) - rankTextFileset(b))[0] ?? null
-  }
-  const tSet = timedSet ?? new Set<string>()
-  return [...pool].sort((a, b) => rankAudioFileset(a, tSet) - rankAudioFileset(b, tSet))[0] ?? null
+  return getRankedFilesetsForBook(filesets, bookId, preferMainMp3Da, timedSet)[0] ?? null
 }
 
 /**
@@ -805,18 +899,63 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     ])
 
     const textFs = selectFilesetForBook(bible.textFilesets, cleanBookId, false)
-    const audioFs = selectFilesetForBook(bible.audioFilesets, cleanBookId, true, timedSet)
+    const audioCandidates = getRankedFilesetsForBook(bible.audioFilesets, cleanBookId, true, timedSet)
+    const primaryAudioFs = audioCandidates[0] ?? null
     const bookMeta = bible.books.find((b) => b.bookId === cleanBookId)
 
     const catchMissing404Only = (err: unknown): { data: Array<Record<string, unknown>> } => {
       const msg = err instanceof Error ? err.message : String(err)
-      if (msg.includes("HTTP 404")) {
+      if (msg.includes("HTTP 404") || msg.includes("HTTP 422")) {
         return { data: [] }
       }
       throw err
     }
 
-    const [textResult, audioResult, timestampsResult] = await Promise.all([
+    const resolvePlayableAudio = async (): Promise<{
+      audioFs: AudioFilesetInfo | null
+      audioUrl: string | null
+      audioSegments?: AudioChapterSegment[]
+      audioRow?: Record<string, unknown>
+    }> => {
+      for (const candidate of audioCandidates) {
+        const res = await this.requestJson<{ data?: Array<Record<string, unknown>> }>(
+          `/bibles/filesets/${encodeURIComponent(candidate.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
+          {},
+          DEFAULT_REQUEST_TIMEOUT_MS
+        ).catch(catchMissing404Only)
+
+        const row = (res.data ?? [])[0]
+        const rawPath = row && typeof row.path === "string" ? row.path.trim() : ""
+        if (!rawPath) continue
+
+        if (/\.m3u8(?:$|[?#])/i.test(rawPath)) {
+          const authedPlaylistUrl = appendBibleBrainAuthIfNeeded(rawPath, this.getApiKey())
+          try {
+            const plRes = await this.fetchWithTimeout(authedPlaylistUrl, DEFAULT_REQUEST_TIMEOUT_MS)
+            if (plRes.ok) {
+              const plText = await plRes.text()
+              const segments = parseM3u8AudioSegments(plText, authedPlaylistUrl)
+              if (segments.length > 0) {
+                return {
+                  audioFs: candidate,
+                  audioUrl: segments[0].url,
+                  audioSegments: segments,
+                  audioRow: row,
+                }
+              }
+            }
+          } catch {
+            // Try next sibling audio fileset on this exact same Bible
+          }
+          continue
+        }
+
+        return { audioFs: candidate, audioUrl: rawPath, audioRow: row }
+      }
+      return { audioFs: primaryAudioFs, audioUrl: null }
+    }
+
+    const [textResult, resolvedAudio, primaryTimestamps] = await Promise.all([
       textFs
         ? this.requestJson<{ data?: Array<Record<string, unknown>> }>(
             `/bibles/filesets/${encodeURIComponent(textFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
@@ -824,21 +963,27 @@ export class BibleBrainProvider implements AudioScriptureProvider {
             DEFAULT_REQUEST_TIMEOUT_MS
           ).catch(catchMissing404Only)
         : Promise.resolve({ data: [] }),
-      audioFs
+      resolvePlayableAudio(),
+      primaryAudioFs && isMainMp3DaFileset(primaryAudioFs)
         ? this.requestJson<{ data?: Array<Record<string, unknown>> }>(
-            `/bibles/filesets/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
-            {},
-            DEFAULT_REQUEST_TIMEOUT_MS
-          ).catch(catchMissing404Only)
-        : Promise.resolve({ data: [] }),
-      audioFs && isMainMp3DaFileset(audioFs)
-        ? this.requestJson<{ data?: Array<Record<string, unknown>> }>(
-            `/timestamps/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
+            `/timestamps/${encodeURIComponent(primaryAudioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
             {},
             CHAPTER_TIMESTAMPS_TIMEOUT_MS
           ).catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] }),
     ])
+
+    const audioFs = resolvedAudio.audioFs
+    const timestampsResult =
+      audioFs && audioFs.id === primaryAudioFs?.id
+        ? primaryTimestamps
+        : audioFs && isMainMp3DaFileset(audioFs)
+        ? await this.requestJson<{ data?: Array<Record<string, unknown>> }>(
+            `/timestamps/${encodeURIComponent(audioFs.id)}/${encodeURIComponent(cleanBookId)}/${chapter}`,
+            {},
+            CHAPTER_TIMESTAMPS_TIMEOUT_MS
+          ).catch(() => ({ data: [] }))
+        : { data: [] }
 
     // Parse verses strictly using the fileset's own verse sequence & labels
     const verses: AudioVerseItem[] = []
@@ -869,16 +1014,20 @@ export class BibleBrainProvider implements AudioScriptureProvider {
     }
 
     // Parse chapter audio stream path and duration/size estimate
-    const audioRow = (audioResult.data ?? [])[0]
-    const audioUrl =
-      audioRow && typeof audioRow.path === "string" && audioRow.path.trim()
-        ? audioRow.path.trim()
-        : null
+    const audioRow = resolvedAudio.audioRow
+    const audioUrl = resolvedAudio.audioUrl
+    const audioSegments = resolvedAudio.audioSegments
+    const segmentsTotalDuration =
+      audioSegments && audioSegments.length > 0
+        ? audioSegments.reduce((sum, seg) => sum + (seg.durationSec || 0), 0)
+        : undefined
     const durationSeconds =
       audioRow && typeof audioRow.duration === "number" && audioRow.duration > 0
         ? audioRow.duration
         : audioRow && typeof audioRow.duration === "string"
-        ? Number.parseFloat(audioRow.duration) || undefined
+        ? Number.parseFloat(audioRow.duration) || segmentsTotalDuration
+        : segmentsTotalDuration && segmentsTotalDuration > 0
+        ? segmentsTotalDuration
         : undefined
     const fileSizeRaw =
       audioRow && (typeof audioRow.filesize_in_bytes === "number" || typeof audioRow.file_size === "number")
@@ -925,6 +1074,7 @@ export class BibleBrainProvider implements AudioScriptureProvider {
       bookName: bookMeta?.name ?? cleanBookId,
       chapter,
       audioUrl,
+      ...(audioSegments && audioSegments.length > 0 ? { audioSegments } : {}),
       audioFilesetId: audioFs?.id ?? null,
       textFilesetId: textFs?.id ?? null,
       verses,

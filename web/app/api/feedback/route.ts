@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.6",
+  id: "cmd-release-alert-v1.3.7",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V136",
+  signature: "LS-CMD-OFFICIAL-V137",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.6",
-  text: "New Build in Town — Lifestone v1.3.6 is now live! Upgrades cleanly with Add/Re-install (keeps all settings, themes & saved sessions), restores the built-in Audio Bible API key (one-click Allow Key), and introduces Audio Bible Autopilot across Live Display, Preview, Projector/NDI & the main Bible panel.",
-  timestamp: 1765825200000,
+  releaseVersion: "1.3.7",
+  text: "New Build in Town — Lifestone v1.3.7 is now live! All 438 cleared offline World Mode Bible packs are published and ready to download on both Standard & Lite (with automatic catalog refresh), plus Audio Bible playback fixes for authenticated .m3u8 MP3 playlists, same-Bible sibling audio fallback, mixed-testament matching, and Full/NT/Portions coverage badges.",
+  timestamp: 1797395580000,
 };
 
 export async function GET() {
