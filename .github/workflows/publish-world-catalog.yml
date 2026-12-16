@@ -1,0 +1,53 @@
+name: 'Publish World Mode Catalog'
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild and re-upload even if asset already exists'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+jobs:
+  publish-world-packs:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+
+      - name: Ensure unzip is available
+        run: which unzip || (sudo apt-get update && sudo apt-get install -y unzip)
+
+      - name: Build & publish all cleared World Mode packs from eBible.org
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ARGS="--delay-ms 180 --concurrency 3"
+          if [ "${{ inputs.force }}" = "true" ]; then
+            ARGS="$ARGS --force"
+          fi
+          bun run tools/publish-world-catalog.ts $ARGS
+
+      - name: Verify releases/latest still points to Lifestone app release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST=$(gh api repos/calvaryarmies/Lifestone-church-ai/releases/latest --jq .tag_name)
+          echo "releases/latest is: $LATEST"
+          if [[ "$LATEST" == world-catalog* ]]; then
+            echo "::error::releases/latest was unexpectedly set to $LATEST!"
+            exit 1
+          fi

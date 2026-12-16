@@ -753,7 +753,10 @@ function sanityCheckPack(packPath: string, expectedRtl: boolean): { ok: true } |
 function unzipArchive(zipPath: string, destDir: string): boolean {
   rmSync(destDir, { recursive: true, force: true });
   mkdirSync(destDir, { recursive: true });
-  const res = spawnSync("tar", ["-xf", zipPath, "-C", destDir], { stdio: "pipe" });
+  const res =
+    process.platform === "win32"
+      ? spawnSync("tar", ["-xf", zipPath, "-C", destDir], { stdio: "pipe" })
+      : spawnSync("unzip", ["-qq", "-o", zipPath, "-d", destDir], { stdio: "pipe" });
   return res.status === 0;
 }
 
