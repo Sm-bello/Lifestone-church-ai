@@ -376,7 +376,7 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
     const osInfo = detectMachineOs()
     const diagnostics: NodeDiagnostics | undefined = includeDiagnostics
       ? {
-          appVersion: "1.3.7",
+          appVersion: "1.3.8",
           gpuName: gpu.gpuName,
           hasGpu: gpu.hasGpu,
           performanceTier: gpu.performanceTier,
@@ -476,7 +476,7 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
             if (m.sender !== "developer" || existingIds.has(m.id)) return false
             if (m.isUpdateNotice && m.releaseVersion) {
               const targetVer = normalizeVersion(m.releaseVersion)
-              if (targetVer && compareVersions(targetVer, "1.3.7") <= 0) {
+              if (targetVer && compareVersions(targetVer, "1.3.8") <= 0) {
                 return false
               }
             }
@@ -583,7 +583,7 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
           ip: currentProfile.ip,
           latitude: currentProfile.latitude,
           longitude: currentProfile.longitude,
-          appVersion: "1.3.7",
+          appVersion: "1.3.8",
           osPlatform: detectMachineOs().label,
           hasGpu: gpu.hasGpu,
           gpuName: gpu.gpuName,

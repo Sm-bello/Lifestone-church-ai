@@ -64,6 +64,7 @@ export interface WorldCatalog {
 export interface WorldCatalogFetchResult {
   catalog: WorldCatalog;
   fromCache: boolean;
+  notModified?: boolean;
   cacheError?: string | null;
 }
 

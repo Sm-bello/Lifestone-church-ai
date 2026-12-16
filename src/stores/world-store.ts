@@ -2,7 +2,15 @@ import { create } from "zustand"
 import { invoke } from "@tauri-apps/api/core"
 import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { load } from "@tauri-apps/plugin-store"
+import { toast } from "sonner"
 import { useBibleStore } from "./bible-store"
+import { useBroadcastStore } from "./broadcast-store"
+import { useTranscriptStore } from "./transcript-store"
+import {
+  getAvailablePackUpdates,
+  isConnectionLikelyMetered,
+  WORLD_CATALOG_AUTO_CHECK_INTERVAL_MS,
+} from "@/lib/world-pack-updates"
 import type { Translation } from "@/types"
 import type {
   WorldCatalog,
@@ -19,6 +27,8 @@ interface PersistedWorldPrefs {
   language: string | null
   country: string | null
   activePackId: string | null
+  autoUpdateInstalledPacks: boolean
+  lastCatalogCheckAt: number | null
 }
 
 interface WorldStoreState {
@@ -38,6 +48,11 @@ interface WorldStoreState {
   importError: string | null
   isInspectingImport: boolean
   packsDir: string
+  autoUpdateInstalledPacks: boolean
+  lastCatalogCheckAt: number | null
+  isAutoUpdatingPacks: boolean
+  pendingIdleUpdateIds: string[]
+  autoUpdateDeferredReason: "live" | "metered" | null
 
   setPickerOpen: (open: boolean) => void
   clearImportState: () => void
@@ -47,6 +62,13 @@ interface WorldStoreState {
   selectActivePack: (packId: string | null) => Promise<void>
   fetchCatalog: (forceNetwork?: boolean) => Promise<void>
   downloadPack: (entry: WorldCatalogEntry) => Promise<WorldPackManifest | null>
+  updatePackQuietly: (entry: WorldCatalogEntry) => Promise<WorldPackManifest | null>
+  updateAllInstalledPacks: () => Promise<number>
+  setAutoUpdateInstalledPacks: (enabled: boolean) => Promise<void>
+  runQuietInstalledPackUpdates: (options?: {
+    bypassLiveCheck?: boolean
+    bypassMeteredCheck?: boolean
+  }) => Promise<{ updated: WorldPackManifest[]; deferred: "live" | "metered" | null }>
   cancelDownload: (packId: string) => Promise<void>
   inspectImportFile: (sourcePath: string) => Promise<WorldImportPreview | null>
   acceptImportPack: () => Promise<WorldPackManifest | null>
@@ -83,6 +105,11 @@ async function loadPersistedWorldPrefs(): Promise<PersistedWorldPrefs | null> {
         typeof raw.activePackId === "string" && raw.activePackId.trim()
           ? raw.activePackId.trim()
           : null,
+      autoUpdateInstalledPacks: raw.autoUpdateInstalledPacks === true,
+      lastCatalogCheckAt:
+        typeof raw.lastCatalogCheckAt === "number" && Number.isFinite(raw.lastCatalogCheckAt)
+          ? raw.lastCatalogCheckAt
+          : null,
     }
   } catch {
     return null
@@ -90,6 +117,49 @@ async function loadPersistedWorldPrefs(): Promise<PersistedWorldPrefs | null> {
 }
 
 let progressUnlisten: UnlistenFn | null = null
+let idleListenersInitialized = false
+let startupCheckTimer: ReturnType<typeof setTimeout> | null = null
+
+function isProjectionBusy(): boolean {
+  try {
+    const b = useBroadcastStore.getState()
+    const t = useTranscriptStore.getState()
+    return Boolean(b.isLive || b.liveVerse !== null || t.isTranscribing)
+  } catch {
+    return false
+  }
+}
+
+export function initWorldIdleUpdateListener(): void {
+  if (idleListenersInitialized) return
+  idleListenersInitialized = true
+  const maybeFlushDeferred = () => {
+    const ws = useWorldStore.getState()
+    if (
+      ws.autoUpdateInstalledPacks &&
+      ws.pendingIdleUpdateIds.length > 0 &&
+      !ws.isAutoUpdatingPacks &&
+      !isProjectionBusy()
+    ) {
+      void ws.runQuietInstalledPackUpdates()
+    }
+  }
+  useBroadcastStore.subscribe(maybeFlushDeferred)
+  useTranscriptStore.subscribe(maybeFlushDeferred)
+}
+
+function buildCurrentPrefs(override?: Partial<PersistedWorldPrefs>): PersistedWorldPrefs {
+  const s = useWorldStore.getState()
+  return {
+    enabled: s.enabled,
+    language: s.language,
+    country: s.country,
+    activePackId: s.activePackId,
+    autoUpdateInstalledPacks: s.autoUpdateInstalledPacks,
+    lastCatalogCheckAt: s.lastCatalogCheckAt,
+    ...override,
+  }
+}
 
 export async function initWorldDownloadProgressListener(): Promise<void> {
   if (progressUnlisten) return
@@ -113,8 +183,13 @@ export async function initWorldDownloadProgressListener(): Promise<void> {
 
 export async function hydrateWorldStore(): Promise<void> {
   await initWorldDownloadProgressListener()
+  initWorldIdleUpdateListener()
   try {
     const prefs = await loadPersistedWorldPrefs()
+    const autoUpdateInstalledPacks = prefs?.autoUpdateInstalledPacks === true
+    const lastCatalogCheckAt = prefs?.lastCatalogCheckAt ?? null
+    useWorldStore.setState({ autoUpdateInstalledPacks, lastCatalogCheckAt })
+
     let dto: WorldModeStateDto
     if (prefs) {
       dto = await invoke<WorldModeStateDto>("world_set_mode", {
@@ -132,12 +207,33 @@ export async function hydrateWorldStore(): Promise<void> {
     if (cached) {
       useWorldStore.setState({ catalog: cached, catalogFromCache: true })
     }
+
+    // Strict offline guarantee for Default Lifestone: ONLY run a periodic ETag check
+    // when the user is actively using World Mode (or opted into auto-update) AND has
+    // at least one pack installed AND at least 7 days have passed since the last check.
+    const shouldScheduleCheck =
+      (dto.enabled || autoUpdateInstalledPacks) &&
+      dto.installedPacks.length > 0 &&
+      (lastCatalogCheckAt === null ||
+        Date.now() - lastCatalogCheckAt >= WORLD_CATALOG_AUTO_CHECK_INTERVAL_MS) &&
+      (typeof navigator === "undefined" || navigator.onLine !== false)
+
+    if (shouldScheduleCheck) {
+      if (startupCheckTimer) clearTimeout(startupCheckTimer)
+      startupCheckTimer = setTimeout(() => {
+        startupCheckTimer = null
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return
+        void useWorldStore.getState().fetchCatalog()
+      }, 4000)
+    }
   } catch {
     // Non-fatal in Vitest / web preview without Tauri
   }
 }
 
-async function applyWorldModeToBackend(next: PersistedWorldPrefs): Promise<WorldModeStateDto | null> {
+async function applyWorldModeToBackend(
+  next: Pick<PersistedWorldPrefs, "enabled" | "language" | "country" | "activePackId">
+): Promise<WorldModeStateDto | null> {
   try {
     const dto = await invoke<WorldModeStateDto>("world_set_mode", {
       enabled: next.enabled,
@@ -146,12 +242,14 @@ async function applyWorldModeToBackend(next: PersistedWorldPrefs): Promise<World
       activePackId: next.activePackId,
     })
     useWorldStore.getState().syncFromDto(dto)
-    await savePersistedWorldPrefs({
-      enabled: dto.enabled,
-      language: dto.language,
-      country: dto.country,
-      activePackId: dto.activePackId,
-    })
+    await savePersistedWorldPrefs(
+      buildCurrentPrefs({
+        enabled: dto.enabled,
+        language: dto.language,
+        country: dto.country,
+        activePackId: dto.activePackId,
+      })
+    )
     await useWorldStore.getState().refreshBibleViewsFromBackend()
     return dto
   } catch (err) {
@@ -177,6 +275,11 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
   importError: null,
   isInspectingImport: false,
   packsDir: "",
+  autoUpdateInstalledPacks: false,
+  lastCatalogCheckAt: null,
+  isAutoUpdatingPacks: false,
+  pendingIdleUpdateIds: [],
+  autoUpdateDeferredReason: null,
 
   setPickerOpen: (isPickerOpen) => {
     set({ isPickerOpen })
@@ -319,6 +422,7 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
     set({ isCatalogLoading: true, catalogError: null })
     try {
       const res = await invoke<WorldCatalogFetchResult>("world_fetch_catalog")
+      const now = !res.fromCache ? Date.now() : get().lastCatalogCheckAt
       set({
         catalog: res.catalog,
         catalogFromCache: res.fromCache,
@@ -326,7 +430,14 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
           ? "Offline mode: showing cached translation catalog."
           : null,
         isCatalogLoading: false,
+        lastCatalogCheckAt: now,
       })
+      if (!res.fromCache && now !== null) {
+        void savePersistedWorldPrefs(buildCurrentPrefs({ lastCatalogCheckAt: now }))
+        if (get().autoUpdateInstalledPacks) {
+          void get().runQuietInstalledPackUpdates()
+        }
+      }
     } catch (err) {
       const cached = await invoke<WorldCatalog | null>("world_get_cached_catalog").catch(
         () => null
@@ -340,7 +451,8 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
     }
   },
 
-  downloadPack: async (entry) => {
+  downloadPack: async (rawEntry) => {
+    const entry = get().catalog?.packs.find((p) => p.id === rawEntry.id) ?? rawEntry
     set((s) => ({
       downloadProgressByPackId: {
         ...s.downloadProgressByPackId,
@@ -392,6 +504,156 @@ export const useWorldStore = create<WorldStoreState>((set, get) => ({
       })
       return null
     }
+  },
+
+  updatePackQuietly: async (rawEntry) => {
+    const entry = get().catalog?.packs.find((p) => p.id === rawEntry.id) ?? rawEntry
+    set((s) => ({
+      downloadProgressByPackId: {
+        ...s.downloadProgressByPackId,
+        [entry.id]: {
+          packId: entry.id,
+          downloadedBytes: 0,
+          totalBytes: entry.sizeBytes,
+          status: "downloading",
+          resumedFromBytes: 0,
+          error: null,
+        },
+      },
+    }))
+
+    try {
+      const wasActivePack = get().enabled && get().activePackId === entry.id
+      const manifest = await invoke<WorldPackManifest>("world_download_pack", {
+        packId: entry.id,
+        downloadUrl: entry.downloadUrl,
+        sha256: entry.sha256,
+        sizeBytes: entry.sizeBytes,
+        packVersion: entry.packVersion,
+        activate: false,
+      })
+      const dto = await invoke<WorldModeStateDto>("world_get_state")
+      get().syncFromDto(dto)
+      if (wasActivePack) {
+        await get().refreshBibleViewsFromBackend()
+      }
+      return manifest
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      set((s) => {
+        const prev = s.downloadProgressByPackId[entry.id]
+        return {
+          downloadProgressByPackId: {
+            ...s.downloadProgressByPackId,
+            [entry.id]: {
+              packId: entry.id,
+              downloadedBytes: prev?.downloadedBytes ?? 0,
+              totalBytes: entry.sizeBytes,
+              status: msg.toLowerCase().includes("paused") ? "cancelled" : "failed",
+              resumedFromBytes: prev?.resumedFromBytes ?? 0,
+              error: msg,
+            },
+          },
+        }
+      })
+      return null
+    }
+  },
+
+  updateAllInstalledPacks: async () => {
+    const s = get()
+    if (s.isAutoUpdatingPacks) return 0
+    const updates = getAvailablePackUpdates(s.installedPacks, s.catalog)
+    if (updates.length === 0) return 0
+    set({ isAutoUpdatingPacks: true, autoUpdateDeferredReason: null })
+    let count = 0
+    try {
+      for (const { latest } of updates) {
+        const res = await get().updatePackQuietly(latest)
+        if (res) count += 1
+      }
+    } finally {
+      set({ isAutoUpdatingPacks: false, pendingIdleUpdateIds: [] })
+    }
+    return count
+  },
+
+  setAutoUpdateInstalledPacks: async (autoUpdateInstalledPacks) => {
+    initWorldIdleUpdateListener()
+    set({
+      autoUpdateInstalledPacks,
+      ...(autoUpdateInstalledPacks
+        ? {}
+        : { pendingIdleUpdateIds: [], autoUpdateDeferredReason: null }),
+    })
+    await savePersistedWorldPrefs(buildCurrentPrefs({ autoUpdateInstalledPacks }))
+    if (autoUpdateInstalledPacks) {
+      if (get().catalog && !get().catalogFromCache) {
+        void get().runQuietInstalledPackUpdates()
+      } else if (get().installedPacks.length > 0 && !get().isCatalogLoading) {
+        void get().fetchCatalog()
+      }
+    }
+  },
+
+  runQuietInstalledPackUpdates: async (options) => {
+    const s = get()
+    if (!s.autoUpdateInstalledPacks || s.isAutoUpdatingPacks || s.installedPacks.length === 0) {
+      return { updated: [], deferred: null }
+    }
+    const updates = getAvailablePackUpdates(s.installedPacks, s.catalog)
+    if (updates.length === 0) {
+      if (s.pendingIdleUpdateIds.length > 0 || s.autoUpdateDeferredReason !== null) {
+        set({ pendingIdleUpdateIds: [], autoUpdateDeferredReason: null })
+      }
+      return { updated: [], deferred: null }
+    }
+    if (!options?.bypassMeteredCheck && isConnectionLikelyMetered()) {
+      set({
+        pendingIdleUpdateIds: updates.map((u) => u.latest.id),
+        autoUpdateDeferredReason: "metered",
+      })
+      return { updated: [], deferred: "metered" }
+    }
+    if (!options?.bypassLiveCheck && isProjectionBusy()) {
+      set({
+        pendingIdleUpdateIds: updates.map((u) => u.latest.id),
+        autoUpdateDeferredReason: "live",
+      })
+      return { updated: [], deferred: "live" }
+    }
+
+    set({ isAutoUpdatingPacks: true, autoUpdateDeferredReason: null, pendingIdleUpdateIds: [] })
+    const updated: WorldPackManifest[] = []
+    try {
+      for (const { latest } of updates) {
+        // Re-check before each pack in case the operator went Live mid-batch
+        if (!options?.bypassLiveCheck && isProjectionBusy()) {
+          const remaining = updates
+            .filter((u) => !updated.some((done) => done.id === u.latest.id))
+            .map((u) => u.latest.id)
+          set({ pendingIdleUpdateIds: remaining, autoUpdateDeferredReason: "live" })
+          return { updated, deferred: "live" }
+        }
+        const existingStatus = get().downloadProgressByPackId[latest.id]?.status
+        if (existingStatus === "downloading" || existingStatus === "verifying") continue
+        const manifest = await get().updatePackQuietly(latest)
+        if (manifest) updated.push(manifest)
+      }
+    } finally {
+      set({ isAutoUpdatingPacks: false })
+    }
+
+    if (updated.length > 0) {
+      const label =
+        updated.length === 1
+          ? `${updated[0].abbreviation} v${updated[0].packVersion}`
+          : `${updated.length} packs`
+      toast.info(`Updated offline Bible pack${updated.length === 1 ? "" : "s"} (${label})`, {
+        description: "Verified & saved quietly from eBible.org catalog — ready offline.",
+      })
+    }
+    return { updated, deferred: null }
   },
 
   cancelDownload: async (packId) => {

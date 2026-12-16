@@ -188,7 +188,7 @@ export function FeedbackDialog({ screenCount = 1 }: { screenCount?: number }) {
                       : osInfo.platform === "Linux"
                       ? "🐧 Linux"
                       : "🪟 Windows"}{" "}
-                    • v1.3.7
+                    • v1.3.8
                   </Badge>
                 </DialogTitle>
                 <DialogDescription className="mt-1 text-sm text-slate-300">

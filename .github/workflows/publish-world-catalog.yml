@@ -1,27 +1,43 @@
 name: 'Publish World Mode Catalog'
 
 on:
+  schedule:
+    # 1st of every month at 03:00 UTC — polite differential sync with eBible.org
+    # (only rebuilds translations whose UpdateDate changed or newly added cleared rows)
+    - cron: '0 3 1 * *'
   workflow_dispatch:
     inputs:
-      force:
-        description: 'Rebuild and re-upload even if asset already exists'
+      mode:
+        description: 'Sync mode: sync (differential vs eBible.org), resume (missing only), force (rebuild all)'
         required: false
-        default: 'false'
+        default: 'sync'
         type: choice
         options:
-          - 'false'
-          - 'true'
+          - 'sync'
+          - 'resume'
+          - 'force'
+      dry_run:
+        description: 'Dry run (inspect & report without uploading assets or committing)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: publish-world-catalog
+  cancel-in-progress: false
 
 jobs:
   publish-world-packs:
     permissions:
       contents: write
+      issues: write
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: false
+          fetch-depth: 1
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v1
@@ -31,15 +47,66 @@ jobs:
       - name: Ensure unzip is available
         run: which unzip || (sudo apt-get update && sudo apt-get install -y unzip)
 
-      - name: Build & publish all cleared World Mode packs from eBible.org
+      - name: Sync & publish cleared World Mode packs from eBible.org
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          ARGS="--delay-ms 180 --concurrency 3"
-          if [ "${{ inputs.force }}" = "true" ]; then
+          MODE="${{ github.event_name == 'schedule' && 'sync' || inputs.mode || 'sync' }}"
+          ARGS="--delay-ms 220 --concurrency 2 --summary-file .tmp-world-sync-summary.md --alert-file .tmp-world-sync-alerts.md"
+          if [ "$MODE" = "sync" ]; then
+            ARGS="$ARGS --sync-ebible --out-catalog world-catalog/catalog.json --out-needs-review world-catalog/needs_review.json"
+          elif [ "$MODE" = "force" ]; then
             ARGS="$ARGS --force"
           fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          echo "Running publish-world-catalog.ts ($MODE): $ARGS"
           bun run tools/publish-world-catalog.ts $ARGS
+          if [ -f .tmp-world-sync-summary.md ]; then
+            cat .tmp-world-sync-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit refreshed embedded catalog seed (if changed)
+        if: ${{ inputs.dry_run != true }}
+        shell: bash
+        run: |
+          if git diff --quiet -- world-catalog/catalog.json world-catalog/needs_review.json; then
+            echo "No embedded catalog seed changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- world-catalog/catalog.json world-catalog/needs_review.json
+          DATE=$(date -u +%Y-%m-%d)
+          git commit -m "chore(world): sync eBible.org catalog (${DATE}) [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: Open review alert issue when packs are removed or flagged
+        if: ${{ inputs.dry_run != true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [ ! -s .tmp-world-sync-alerts.md ]; then
+            echo "No license/removal alerts."
+            exit 0
+          fi
+          MONTH=$(date -u +%Y-%m)
+          TITLE="World Mode eBible.org sync alert (${MONTH})"
+          EXISTING=$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body-file .tmp-world-sync-alerts.md
+          else
+            gh issue create --title "$TITLE" --body-file .tmp-world-sync-alerts.md
+          fi
+
+      - name: Clean up temporary summary files
+        if: always()
+        shell: bash
+        run: rm -f .tmp-world-sync-summary.md .tmp-world-sync-alerts.md
 
       - name: Verify releases/latest still points to Lifestone app release
         env:

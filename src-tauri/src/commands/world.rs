@@ -12,7 +12,7 @@ use lifestone_bible::{
     compute_file_sha256, inspect_and_validate_pack_file, validate_pack_id, WorldPackDb,
     WorldPackInspection, WorldPackManifest, MAX_WORLD_PACK_BYTES, MIN_WORLD_PACK_BYTES,
 };
-use reqwest::header::RANGE;
+use reqwest::header::{ETAG, IF_NONE_MATCH, RANGE};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -28,6 +28,7 @@ const EMBEDDED_WORLD_CATALOG_SEED: &str = include_str!("../../../world-catalog/c
 const WORLD_PACKS_DIR_NAME: &str = "world_packs";
 const WORLD_STAGING_DIR_NAME: &str = "staging";
 const WORLD_CATALOG_CACHE_FILE: &str = "world_catalog.json";
+const MAX_CATALOG_ETAG_BYTES: usize = 256;
 const DOWNLOAD_CHUNK_EMIT_BYTES: u64 = 64 * 1024;
 
 static STAGING_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -103,6 +104,7 @@ pub struct WorldModeStateDto {
 pub struct WorldCatalogFetchResult {
     pub catalog: WorldCatalog,
     pub from_cache: bool,
+    pub not_modified: bool,
     pub cache_error: Option<String>,
 }
 
@@ -259,6 +261,32 @@ fn load_cached_catalog_file(cache_path: &Path) -> Result<WorldCatalog, String> {
     parse_and_filter_catalog(&raw)
 }
 
+fn catalog_etag_path(cache_path: &Path) -> PathBuf {
+    cache_path.with_extension("etag")
+}
+
+fn read_cached_etag(cache_path: &Path) -> Option<String> {
+    if !cache_path.is_file() {
+        return None;
+    }
+    let raw = fs::read_to_string(catalog_etag_path(cache_path)).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_CATALOG_ETAG_BYTES || trimmed.contains(['\r', '\n'])
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn save_cached_etag(cache_path: &Path, etag: &str) {
+    let trimmed = etag.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_CATALOG_ETAG_BYTES || trimmed.contains(['\r', '\n'])
+    {
+        return;
+    }
+    let _ = write_atomic_text(&catalog_etag_path(cache_path), trimmed);
+}
+
 async fn fetch_catalog_from_url(
     url: &str,
     cache_path: &Path,
@@ -270,19 +298,43 @@ async fn fetch_catalog_from_url(
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
-        .user_agent("Lifestone/1.2.0")
+        .user_agent(concat!("Lifestone/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {e}"))?;
 
     let network_attempt = async {
-        let resp = client
-            .get(url)
+        let mut req = client.get(url);
+        let sent_etag = read_cached_etag(cache_path);
+        if let Some(etag) = sent_etag.as_deref() {
+            req = req.header(IF_NONE_MATCH, etag);
+        }
+
+        let mut resp = req
             .send()
             .await
             .map_err(|e| format!("Network request failed: {e}"))?;
+
+        if resp.status() == reqwest::StatusCode::NOT_MODIFIED && sent_etag.is_some() {
+            if let Ok(cached) = load_cached_catalog_file(cache_path) {
+                return Ok::<(WorldCatalog, bool), String>((cached, true));
+            }
+            // Cached JSON was missing/corrupt despite matching ETag; self-heal with unconditional GET
+            let _ = fs::remove_file(catalog_etag_path(cache_path));
+            resp = client
+                .get(url)
+                .send()
+                .await
+                .map_err(|e| format!("Network request failed: {e}"))?;
+        }
+
         if !resp.status().is_success() {
             return Err(format!("Catalog server returned HTTP {}", resp.status()));
         }
+        let response_etag = resp
+            .headers()
+            .get(ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(ToString::to_string);
         let body = resp
             .text()
             .await
@@ -294,14 +346,18 @@ async fn fetch_catalog_from_url(
         let serialized = serde_json::to_string_pretty(&filtered)
             .map_err(|e| format!("Failed to serialize cached catalog: {e}"))?;
         write_atomic_text(cache_path, &serialized)?;
-        Ok::<WorldCatalog, String>(filtered)
+        if let Some(etag) = response_etag.as_deref() {
+            save_cached_etag(cache_path, etag);
+        }
+        Ok((filtered, false))
     }
     .await;
 
     match network_attempt {
-        Ok(catalog) => Ok(WorldCatalogFetchResult {
+        Ok((catalog, not_modified)) => Ok(WorldCatalogFetchResult {
             catalog,
             from_cache: false,
+            not_modified,
             cache_error: None,
         }),
         Err(net_err) => {
@@ -309,6 +365,7 @@ async fn fetch_catalog_from_url(
                 return Ok(WorldCatalogFetchResult {
                     catalog: cached,
                     from_cache: true,
+                    not_modified: false,
                     cache_error: Some(net_err),
                 });
             }
@@ -328,6 +385,7 @@ fn install_validated_pack_atomically(
     packs_dir: &Path,
     pack_id: &str,
     state: &Mutex<AppState>,
+    activate_if_matching: bool,
 ) -> Result<WorldPackManifest, String> {
     validate_pack_id(pack_id).map_err(|e| e.to_string())?;
     let dest_path = packs_dir.join(format!("{pack_id}.sqlite"));
@@ -372,11 +430,12 @@ fn install_validated_pack_atomically(
             let manifest = pack.manifest.clone();
             let mut guard = state.lock().map_err(|e| e.to_string())?;
             guard.insert_world_pack(pack);
-            if guard
-                .world_language
-                .as_deref()
-                .is_some_and(|l| l.eq_ignore_ascii_case(&manifest.language))
-                || guard.active_world_pack_id.is_none()
+            if activate_if_matching
+                && (guard
+                    .world_language
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(&manifest.language))
+                    || guard.active_world_pack_id.is_none())
             {
                 guard.active_world_pack_id = Some(manifest.id.clone());
             }
@@ -436,6 +495,7 @@ async fn download_pack_from_url(
     state: &Mutex<AppState>,
     cancel_flag: Arc<AtomicBool>,
     app: Option<AppHandle>,
+    activate_if_matching: bool,
 ) -> Result<WorldPackManifest, String> {
     validate_pack_id(&pack_id).map_err(|e| e.to_string())?;
     if !is_allowed_network_url(&download_url) {
@@ -462,7 +522,7 @@ async fn download_pack_from_url(
 
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        .user_agent("Lifestone/1.2.0")
+        .user_agent(concat!("Lifestone/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
 
@@ -723,7 +783,13 @@ async fn download_pack_from_url(
         }
     }
 
-    let manifest = install_validated_pack_atomically(&part_path, &packs_dir, &pack_id, state)?;
+    let manifest = install_validated_pack_atomically(
+        &part_path,
+        &packs_dir,
+        &pack_id,
+        state,
+        activate_if_matching,
+    )?;
 
     emit_download_progress(
         app.as_ref(),
@@ -855,7 +921,13 @@ fn accept_quarantined_pack(
         format!("Quarantined pack failed re-verification: {e}")
     })?;
 
-    install_validated_pack_atomically(&staged_path, packs_dir, &inspection.manifest.id, state)
+    install_validated_pack_atomically(
+        &staged_path,
+        packs_dir,
+        &inspection.manifest.id,
+        state,
+        true,
+    )
 }
 
 fn delete_installed_pack(
@@ -936,6 +1008,7 @@ pub async fn world_fetch_catalog(app: AppHandle) -> Result<WorldCatalogFetchResu
             Ok(WorldCatalogFetchResult {
                 catalog: seeded,
                 from_cache: true,
+                not_modified: false,
                 cache_error: Some(net_err),
             })
         }
@@ -964,12 +1037,14 @@ pub fn world_list_installed_packs(
 }
 
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "explicit download parameters")]
 pub async fn world_download_pack(
     pack_id: String,
     download_url: String,
     sha256: String,
     size_bytes: u64,
     pack_version: Option<String>,
+    activate: Option<bool>,
     app: AppHandle,
     state: tauri::State<'_, Mutex<AppState>>,
 ) -> Result<WorldPackManifest, String> {
@@ -995,6 +1070,7 @@ pub async fn world_download_pack(
         state.inner(),
         cancel_flag,
         Some(app),
+        activate.unwrap_or(true),
     )
     .await;
 
@@ -1371,6 +1447,7 @@ mod tests {
             &state,
             Arc::new(AtomicBool::new(false)),
             None,
+            true,
         )
         .await
         .expect("resumed download must verify and install");
@@ -1390,6 +1467,7 @@ mod tests {
             &state,
             Arc::new(AtomicBool::new(false)),
             None,
+            true,
         )
         .await
         .unwrap_err();
@@ -1440,6 +1518,61 @@ mod tests {
         assert_eq!(offline.catalog.packs.len(), 1);
         assert!(offline.cache_error.is_some());
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn catalog_etag_not_modified_reuses_cached_copy() {
+        let dir = temp_test_dir("catalog-etag");
+        let cache_path = dir.join("world_catalog.json");
+        let fake_sha = "c".repeat(64);
+        let body = format!(
+            r#"{{"schemaVersion":1,"updatedAt":"2026-12-16","packs":[{{"id":"hausa","abbreviation":"HAUSA","name":"Biblica Hausa","language":"ha","languageName":"Hausa","countries":["NG"],"coverage":"full","licenseName":"CC BY-SA 4.0","licenseText":"License","creditText":"Credit","sourceUrl":"https://ebible.org/find/details.php?id=hausa","releaseDate":"2026-12-16","packVersion":"2026.12.16","cleared":true,"downloadUrl":"https://example.org/hausa.sqlite","sha256":"{fake_sha}","sizeBytes":4096}}]}}"#
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body_srv = body.clone();
+        let server = tokio::spawn(async move {
+            let (mut sock1, _) = listener.accept().await.unwrap();
+            let mut req1 = [0u8; 2048];
+            let _ = sock1.read(&mut req1).await;
+            let resp1 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"v1-cat\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body_srv.len(),
+                body_srv
+            );
+            sock1.write_all(resp1.as_bytes()).await.unwrap();
+
+            let (mut sock2, _) = listener.accept().await.unwrap();
+            let mut req2 = [0u8; 2048];
+            let n2 = sock2.read(&mut req2).await.unwrap();
+            let req2_text = String::from_utf8_lossy(&req2[..n2]).to_ascii_lowercase();
+            assert!(
+                req2_text.contains("if-none-match: \"v1-cat\""),
+                "expected If-None-Match header, got: {req2_text}"
+            );
+            let resp2 = "HTTP/1.1 304 Not Modified\r\nETag: \"v1-cat\"\r\nConnection: close\r\n\r\n";
+            sock2.write_all(resp2.as_bytes()).await.unwrap();
+        });
+
+        let first = fetch_catalog_from_url(&format!("http://{addr}/catalog.json"), &cache_path)
+            .await
+            .unwrap();
+        assert!(!first.from_cache);
+        assert!(!first.not_modified);
+        assert_eq!(first.catalog.packs.len(), 1);
+        assert!(catalog_etag_path(&cache_path).is_file());
+
+        let second = fetch_catalog_from_url(&format!("http://{addr}/catalog.json"), &cache_path)
+            .await
+            .unwrap();
+        assert!(!second.from_cache);
+        assert!(second.not_modified);
+        assert_eq!(second.catalog.packs.len(), 1);
+        assert_eq!(second.catalog.packs[0].id, "hausa");
+
+        server.await.unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

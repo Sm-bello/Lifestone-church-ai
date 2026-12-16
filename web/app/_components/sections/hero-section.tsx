@@ -20,7 +20,7 @@ export function HeroSection({ stars: _stars }: { stars: number }) {
           <div className="inline-flex max-w-full items-center justify-center gap-2 rounded-full border border-accent-cyan/30 bg-accent-cyan/10 px-4 py-1.5 text-xs font-semibold text-accent-cyan shadow-sm">
             <span className="h-2 w-2 shrink-0 rounded-full bg-accent-cyan animate-pulse" />
             <span className="text-balance">
-              NEW IN v1.3.7: 438 Live Offline World Mode Bible Packs, Auto Catalog Refresh &amp; Smarter Audio Bible Playback
+              NEW IN v1.3.8: Monthly eBible.org Auto-Sync, Zero-Waste ETag Checks &amp; Service-Safe Quiet Pack Updates
             </span>
           </div>
           <span className="text-accent-gold uppercase tracking-widest text-sm font-semibold">

@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.7",
+  id: "cmd-release-alert-v1.3.8",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V137",
+  signature: "LS-CMD-OFFICIAL-V138",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.7",
-  text: "New Build in Town — Lifestone v1.3.7 is now live! All 438 cleared offline World Mode Bible packs are published and ready to download on both Standard & Lite (with automatic catalog refresh), plus Audio Bible playback fixes for authenticated .m3u8 MP3 playlists, same-Bible sibling audio fallback, mixed-testament matching, and Full/NT/Portions coverage badges.",
-  timestamp: 1797395580000,
+  releaseVersion: "1.3.8",
+  text: "New Build in Town — Lifestone v1.3.8 is now live! World Mode packs now stay fresh via a polite monthly eBible.org GitHub sync (differential rebuilds, versioned grace assets & automatic license checks), paired with zero-waste HTTP 304 ETag checks, a subtle update dot, and an optional Auto-update installed packs toggle that pauses while projecting live or on metered data.",
+  timestamp: 1797398000000,
 };
 
 export async function GET() {

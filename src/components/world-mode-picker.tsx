@@ -29,7 +29,12 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Switch } from "@/components/ui/switch"
 import { useWorldStore } from "@/stores/world-store"
+import {
+  getAvailablePackUpdates,
+  isPackUpdateAvailable,
+} from "@/lib/world-pack-updates"
 import {
   WORLD_COUNTRY_SUGGESTIONS,
   WORLD_LANGUAGE_LABELS,
@@ -37,18 +42,6 @@ import {
   getCoverageBadgeLabel,
 } from "@/data/world-regions"
 import type { WorldCatalogEntry, WorldPackManifest } from "@/types/world"
-
-function compareSemver(a: string, b: string): number {
-  const pa = a.split(".").map((n) => parseInt(n, 10) || 0)
-  const pb = b.split(".").map((n) => parseInt(n, 10) || 0)
-  const len = Math.max(pa.length, pb.length)
-  for (let i = 0; i < len; i++) {
-    const va = pa[i] ?? 0
-    const vb = pb[i] ?? 0
-    if (va !== vb) return va - vb
-  }
-  return 0
-}
 
 export function WorldModePicker() {
   const isOpen = useWorldStore((s) => s.isPickerOpen)
@@ -61,6 +54,9 @@ export function WorldModePicker() {
   const catalogFromCache = useWorldStore((s) => s.catalogFromCache)
   const catalogError = useWorldStore((s) => s.catalogError)
   const isCatalogLoading = useWorldStore((s) => s.isCatalogLoading)
+  const autoUpdateInstalledPacks = useWorldStore((s) => s.autoUpdateInstalledPacks)
+  const isAutoUpdatingPacks = useWorldStore((s) => s.isAutoUpdatingPacks)
+  const autoUpdateDeferredReason = useWorldStore((s) => s.autoUpdateDeferredReason)
   const progressByPack = useWorldStore((s) => s.downloadProgressByPackId)
   const importPreview = useWorldStore((s) => s.importPreview)
   const importError = useWorldStore((s) => s.importError)
@@ -71,6 +67,16 @@ export function WorldModePicker() {
   const [confirmDownload, setConfirmDownload] = useState<WorldCatalogEntry | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [unwrappedPack, setUnwrappedPack] = useState<WorldPackManifest | null>(null)
+  const [confirmUpdateAll, setConfirmUpdateAll] = useState(false)
+
+  const availableUpdates = useMemo(
+    () => getAvailablePackUpdates(installedPacks, catalog),
+    [installedPacks, catalog]
+  )
+  const totalUpdateBytes = useMemo(
+    () => availableUpdates.reduce((sum, u) => sum + u.latest.sizeBytes, 0),
+    [availableUpdates]
+  )
 
   useEffect(() => {
     if (isOpen && !catalog && !isCatalogLoading) {
@@ -649,14 +655,83 @@ export function WorldModePicker() {
               </div>
             )}
 
+            {/* Quiet eBible.org Sync & Installed-Pack Auto-Update Strip */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/40 px-2.5 py-1.5 text-[0.68rem]">
+              <label
+                htmlFor="world-auto-update-switch"
+                className="flex cursor-pointer items-center gap-2 text-muted-foreground"
+                title="Checks the eBible.org catalog via GitHub Releases weekly (using <1 KB ETag checks) and quietly updates only your already-installed packs when idle and not on a metered connection."
+              >
+                <Switch
+                  id="world-auto-update-switch"
+                  checked={autoUpdateInstalledPacks}
+                  disabled={isAutoUpdatingPacks}
+                  onCheckedChange={(checked) => {
+                    setConfirmUpdateAll(false)
+                    void useWorldStore.getState().setAutoUpdateInstalledPacks(checked)
+                  }}
+                />
+                <span className="text-foreground/90">Auto-update installed packs</span>
+                {autoUpdateDeferredReason === "live" && (
+                  <span className="text-amber-400">· Paused while live</span>
+                )}
+                {autoUpdateDeferredReason === "metered" && (
+                  <span className="text-amber-400">· Paused on metered data</span>
+                )}
+              </label>
+
+              {availableUpdates.length > 0 ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isAutoUpdatingPacks}
+                  className="h-6 gap-1 border-amber-500/40 bg-amber-500/10 px-2 text-[0.66rem] text-amber-300 hover:bg-amber-500/20"
+                  title="Download and verify updated versions of your installed Bible packs (uses mobile/internet data)"
+                  onClick={async () => {
+                    if (!confirmUpdateAll) {
+                      setConfirmUpdateAll(true)
+                      return
+                    }
+                    setConfirmUpdateAll(false)
+                    const count = await useWorldStore.getState().updateAllInstalledPacks()
+                    if (count > 0) {
+                      toast.success(
+                        `Updated ${count} offline Bible pack${count === 1 ? "" : "s"}`,
+                        { description: "Verified & saved offline from the eBible.org catalog." }
+                      )
+                    }
+                  }}
+                >
+                  {isAutoUpdatingPacks ? (
+                    <>
+                      <Loader2Icon className="size-3 animate-spin" />
+                      Updating…
+                    </>
+                  ) : confirmUpdateAll ? (
+                    <>Confirm · {formatBytesCompact(totalUpdateBytes)}</>
+                  ) : (
+                    <>
+                      Update {availableUpdates.length} pack{availableUpdates.length === 1 ? "" : "s"} ·{" "}
+                      {formatBytesCompact(totalUpdateBytes)}
+                    </>
+                  )}
+                </Button>
+              ) : (
+                catalog?.updatedAt && (
+                  <span className="text-[0.64rem] text-muted-foreground/80">
+                    eBible catalog · {catalog.updatedAt}
+                  </span>
+                )
+              )}
+            </div>
+
             <ScrollArea className="min-h-0 flex-1 pr-2">
               <div className="space-y-2.5 pb-1">
                 {/* Installed Packs */}
                 {visibleInstalledPacks.map((pack) => {
                   const isActive = enabled && activePackId === pack.id
                   const catalogMatch = catalogById.get(pack.id)
-                  const hasUpdate =
-                    catalogMatch && compareSemver(catalogMatch.packVersion, pack.packVersion) > 0
+                  const hasUpdate = isPackUpdateAvailable(pack, catalogMatch)
                   const cov = getCoverageBadgeLabel(pack.coverage)
 
                   return (

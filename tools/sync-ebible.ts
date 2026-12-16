@@ -32,8 +32,8 @@ import { buildWorldPack, type BuildPackResult } from "./build-pack";
 
 const USER_AGENT =
   "Lifestone-Bible-Pack-Builder/1.2.0 (+https://github.com/calvaryarmies/Lifestone-church-ai; free-open-source-church-software)";
-const TRANSLATIONS_CSV_URL = "https://ebible.org/Scriptures/translations.csv";
-const FIND_INDEX_URL = "https://ebible.org/find/";
+export const TRANSLATIONS_CSV_URL = "https://ebible.org/Scriptures/translations.csv";
+export const FIND_INDEX_URL = "https://ebible.org/find/";
 const GITHUB_REPO = "calvaryarmies/Lifestone-church-ai";
 const PRIMARY_RELEASE_TAG = "world-catalog-v1";
 const MAX_ASSETS_PER_RELEASE = 850;
@@ -50,7 +50,7 @@ interface CliOpts {
   onlyIds: Set<string> | null;
 }
 
-interface CsvRow {
+export interface CsvRow {
   languageCode: string;
   translationId: string;
   languageName: string;
@@ -72,7 +72,7 @@ interface CsvRow {
   sourceDate: string;
 }
 
-interface FindRow {
+export interface FindRow {
   id: string;
   isWhite: boolean;
   htmlClass: string;
@@ -169,7 +169,7 @@ function parseCsvRow(line: string): string[] {
   return out;
 }
 
-function parseCsv(raw: string): CsvRow[] {
+export function parseCsv(raw: string): CsvRow[] {
   const lines = raw.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) return [];
   const headers = parseCsvRow(lines[0]);
@@ -204,7 +204,7 @@ function decodeHtmlEntities(input: string): string {
     });
 }
 
-function extractFindIndexRows(html: string): Map<string, FindRow> {
+export function extractFindIndexRows(html: string): Map<string, FindRow> {
   const map = new Map<string, FindRow>();
   const trRegex = /<tr([^>]*)>([\s\S]*?)<\/tr>/gi;
   let m: RegExpExecArray | null;
@@ -690,7 +690,7 @@ export function triageCoprLicense(
   };
 }
 
-function sanityCheckPack(packPath: string, expectedRtl: boolean): { ok: true } | { ok: false; reason: string } {
+export function sanityCheckPack(packPath: string, expectedRtl: boolean): { ok: true } | { ok: false; reason: string } {
   const db = new Database(packPath, { readonly: true });
   try {
     const books = db.query("SELECT book_number, name, testament FROM books ORDER BY book_number ASC").all() as Array<{
@@ -760,7 +760,7 @@ function unzipArchive(zipPath: string, destDir: string): boolean {
   return res.status === 0;
 }
 
-function deriveAbbr(row: CsvRow): string {
+export function deriveAbbr(row: CsvRow): string {
   const candidates = [row.translationId.toUpperCase()];
   if (row.FCBHID && /^[A-Za-z0-9-]{2,12}$/.test(row.FCBHID)) {
     candidates.unshift(row.FCBHID.slice(0, 8).toUpperCase());
@@ -769,7 +769,7 @@ function deriveAbbr(row: CsvRow): string {
   return (clean.slice(0, 8) || candidates[0].slice(0, 8)).slice(0, 12);
 }
 
-function normalizeIsoLang(code: string): string {
+export function normalizeIsoLang(code: string): string {
   // Keep 2 or 3 letter lowercase ISO-639 code cleanly
   return code.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
 }
@@ -1217,7 +1217,9 @@ async function run() {
   console.log(`Done! Report written to ${join(opts.outDir, "report.md")}`);
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  run().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

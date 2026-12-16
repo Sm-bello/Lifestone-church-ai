@@ -21,19 +21,19 @@ import { usePlatform, type Platform } from "../../_lib/use-platform";
 import { SITE } from "../../_lib/site";
 import { cn } from "../../_lib/utils";
 
-export const CURRENT_VERSION = "v1.3.7";
+export const CURRENT_VERSION = "v1.3.8";
 
 export const DEFAULT_URLS: Record<"windows" | "windowsLite" | "mac" | "linux" | "other", string> = {
   windows:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.7/Lifestone_1.3.7_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone_1.3.8_x64-setup.exe",
   windowsLite:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.7/Lifestone.Lite_1.3.7_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone.Lite_1.3.8_x64-setup.exe",
   mac:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.7/Lifestone_1.3.7_aarch64.dmg",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone_1.3.8_aarch64.dmg",
   linux:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.7/Lifestone_1.3.7_amd64.deb",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone_1.3.8_amd64.deb",
   other:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.7/Lifestone_1.3.7_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone_1.3.8_x64-setup.exe",
 };
 
 // Direct browser download trigger via invisible anchor

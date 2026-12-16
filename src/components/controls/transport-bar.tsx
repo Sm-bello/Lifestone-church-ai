@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useEffect, useMemo } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { toast } from "sonner"
 import { LevelMeter } from "@/components/ui/level-meter"
@@ -50,6 +50,7 @@ import { useHdmiMonitor } from "@/hooks/use-hdmi-monitor"
 import { useGpuInfo } from "@/hooks/use-gpu-info"
 import { useBuildEdition } from "@/hooks/use-build-edition"
 import { formatMegabytes } from "@/stores/update-store"
+import { getAvailablePackUpdates } from "@/lib/world-pack-updates"
 import { cn } from "@/lib/utils"
 
 function WorldModeToggleButton() {
@@ -58,7 +59,12 @@ function WorldModeToggleButton() {
   const country = useWorldStore((s) => s.country)
   const activePackId = useWorldStore((s) => s.activePackId)
   const installedPacks = useWorldStore((s) => s.installedPacks)
+  const catalog = useWorldStore((s) => s.catalog)
   const activePack = installedPacks.find((p) => p.id === activePackId) ?? null
+  const updateCount = useMemo(
+    () => getAvailablePackUpdates(installedPacks, catalog).length,
+    [installedPacks, catalog]
+  )
 
   const summaryLabel = activePack
     ? `${country ? `${country} · ` : ""}${activePack.abbreviation}`
@@ -76,10 +82,12 @@ function WorldModeToggleButton() {
         title={
           enabled
             ? "World Mode active — click to return safely to Normal Lifestone (your downloaded packs stay saved offline)"
+            : updateCount > 0
+            ? `Open World Mode — ${updateCount} installed Bible pack update${updateCount === 1 ? "" : "s"} available`
             : "Open World Mode — choose your country/language, download & unwrap offline Bible packs"
         }
         className={cn(
-          "h-6 gap-1 px-2 text-[0.65rem] font-medium transition-colors motion-reduce:transition-none",
+          "relative h-6 gap-1 px-2 text-[0.65rem] font-medium transition-colors motion-reduce:transition-none",
           enabled
             ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
             : "border border-transparent text-muted-foreground hover:border-border/70 hover:text-foreground"
@@ -87,6 +95,12 @@ function WorldModeToggleButton() {
       >
         <GlobeIcon className="size-3" />
         <span>{enabled ? "World ON" : "World"}</span>
+        {!enabled && updateCount > 0 && (
+          <span
+            aria-label={`${updateCount} pack update${updateCount === 1 ? "" : "s"} available`}
+            className="ml-0.5 size-1.5 rounded-full bg-amber-400"
+          />
+        )}
       </Button>
 
       {enabled && (
@@ -94,10 +108,20 @@ function WorldModeToggleButton() {
           variant="outline"
           size="xs"
           onClick={() => useWorldStore.getState().setPickerOpen(true)}
-          title="Open World Mode picker — switch country/language, download or import offline packs"
-          className="h-6 border-emerald-500/30 bg-emerald-500/5 px-1.5 font-mono text-[0.625rem] text-emerald-300 hover:bg-emerald-500/15"
+          title={
+            updateCount > 0
+              ? `Open World Mode picker — ${updateCount} installed Bible pack update${updateCount === 1 ? "" : "s"} available`
+              : "Open World Mode picker — switch country/language, download or import offline packs"
+          }
+          className="h-6 gap-1 border-emerald-500/30 bg-emerald-500/5 px-1.5 font-mono text-[0.625rem] text-emerald-300 hover:bg-emerald-500/15"
         >
-          {summaryLabel}
+          <span>{summaryLabel}</span>
+          {updateCount > 0 && (
+            <span
+              aria-label={`${updateCount} pack update${updateCount === 1 ? "" : "s"} available`}
+              className="size-1.5 rounded-full bg-amber-400"
+            />
+          )}
         </Button>
       )}
     </div>
@@ -129,7 +153,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_7_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_8_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -137,7 +161,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_7_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_8_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -162,9 +186,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🌍 v1.3.7 Update: 438 Live World Mode Packs & Audio Bible Fixes!", {
+        toast("🌍 v1.3.8 Update: Auto-Synced eBible.org Packs & Quiet Updater!", {
           description:
-            "All 438 cleared offline World Mode Bible packs now download cleanly on Standard & Lite with automatic catalog refresh, plus fixed .m3u8/sibling Audio Bible playback & coverage badges.",
+            "World Mode now checks for monthly eBible.org updates with <1 KB ETag checks, shows a subtle update badge, and offers an optional quiet auto-updater that pauses while projecting live or on metered data.",
           action: {
             label: "What's New",
             onClick: () => {
@@ -495,7 +519,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.7 New Features: 438 Live World Mode Packs & Audio Bible Fixes!"
+                    ? "v1.3.8 New Features: Auto-Synced eBible.org Packs & Quiet Updater!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -514,7 +538,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.7 New features: 438 Live World Mode Packs & Audio Bible Fixes"
+                      : "v1.3.8 New features: Auto-Synced eBible.org Packs & Quiet Updater"
                   }
                 />
               )}
