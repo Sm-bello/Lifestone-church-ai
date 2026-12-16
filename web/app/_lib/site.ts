@@ -3,15 +3,15 @@ export const SITE = {
   legalName: "WHITE HORSE",
   tagline: "Offline Voice-to-Scripture & Sanctuary Projection for Every Church",
   shortDescription:
-    "Lifestone is free, open-source church presentation software with offline AI Bible detection, 2,937 built-in hymns, 5 open-license Bible translations, and plug-and-play HDMI & NDI projection.",
+    "Lifestone is free, MIT open-source church presentation software with offline AI Bible detection, 438 World Mode offline Bible packs, synchronized Audio Mode, 2,938 hymns, and plug-and-play HDMI & NDI projection.",
   description:
-    "Lifestone listens to live sermons completely offline, projects Bible verses across 5 open-license translations (KJV, Spanish NTBT, SpaRV, FreJND, PorBLivre), bundles 2,937 classic church hymns, and outputs cleanly to HDMI projectors, NDI, OBS, and vMix.",
+    "Lifestone listens to live sermons offline, projects verses across 5 bundled open-license translations plus 438 downloadable World Mode Bible packs (272 languages, synced monthly via eBible.org), streams Audio Mode with HDMI routing, bundles 2,938 hymns, and outputs cleanly to HDMI projectors, NDI, OBS, and vMix.",
   url: "https://lifestone-church-ai.vercel.app",
   locale: "en_US",
   twitterHandle: "@calvaryarmies",
   founded: "2026",
   category: "ChurchSoftware",
-  operatingSystems: ["Windows", "macOS"],
+  operatingSystems: ["Windows", "macOS", "Linux"],
   repo: {
     owner: "calvaryarmies",
     name: "Lifestone-church-ai",
@@ -36,9 +36,9 @@ export const SITE = {
     email: "mailto:calvaryarmies@gmail.com",
   },
   stats: {
-    languages: "4",
-    translations: "5 Open",
-    hymns: "2,937",
+    languages: "272",
+    translations: "438 World + 5 Bundled",
+    hymns: "2,938",
   },
 } as const;
 

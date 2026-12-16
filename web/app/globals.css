@@ -78,7 +78,7 @@ html {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   scroll-behavior: smooth;
-  scroll-padding-top: 80px;
+  scroll-padding-top: 96px;
 }
 
 body {
@@ -112,9 +112,9 @@ html.lenis body {
 
 .reveal {
   opacity: 0;
-  transform: translateY(20px);
-  transition: opacity 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(14px);
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
 
@@ -187,4 +187,75 @@ html.lenis body {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/*
+ * Sanctuary Editorial Cinema — website revamp elevation & gallery utilities.
+ * Scoped exclusively to marketing landing surfaces; Fumadocs styles remain untouched.
+ */
+.sanctuary-canvas {
+  background-color: #060E1A;
+  background-image:
+    radial-gradient(rgba(247, 250, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(180deg, #060E1A 0%, #07111F 42%, #060E1A 100%);
+  background-size: 28px 28px, 100% 100%;
+  background-position: center top, 0 0;
+}
+
+.sanctuary-canvas section[id] {
+  scroll-margin-top: 96px;
+}
+
+.sanctuary-dot-grid {
+  background-image: radial-gradient(rgba(247, 250, 255, 0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 20px 50px -28px rgba(0, 0, 0, 0.75);
+}
+
+.glass-card-strong {
+  background: linear-gradient(
+    180deg,
+    rgba(13, 25, 44, 0.86) 0%,
+    rgba(7, 17, 31, 0.92) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 32px 80px -30px rgba(0, 0, 0, 0.85);
+}
+
+.gallery-scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.gallery-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sanctuary-wave {
+  0%, 100% {
+    transform: scaleY(0.28);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.sanctuary-wave-bar {
+  transform-origin: center;
+  animation: sanctuary-wave 1.6s ease-in-out infinite;
 }

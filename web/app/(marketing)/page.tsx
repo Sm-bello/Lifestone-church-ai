@@ -1,16 +1,11 @@
 import { SiteNav } from "../_components/sections/site-nav";
 import { HeroSection } from "../_components/sections/hero-section";
-import { DemoVideoSection } from "../_components/sections/demo-video-section";
-import { ThreeStageMagic } from "../_components/sections/three-stage-magic";
 import { FeaturesSection } from "../_components/sections/features-section";
-import { OpenTranslationsSection } from "../_components/sections/open-translations-section";
-import { AudienceSection } from "../_components/sections/audience-section";
-import { ComparisonSection } from "../_components/sections/comparison-section";
+import { AppGallerySection } from "../_components/sections/app-gallery-section";
+import { HowItWorksSection } from "../_components/sections/how-it-works-section";
 import { PricingSection } from "../_components/sections/pricing-section";
-import { TestimonialsSection } from "../_components/sections/testimonials-section";
+import { ComparisonSection } from "../_components/sections/comparison-section";
 import { FaqSection } from "../_components/sections/faq-section";
-import { QuickStartSection } from "../_components/sections/quick-start-section";
-import { SpiritualSection } from "../_components/sections/spiritual-section";
 import { FinalCtaSection } from "../_components/sections/final-cta-section";
 import { SiteFooter } from "../_components/sections/site-footer";
 import { getGitHubStars } from "../_lib/site";
@@ -19,24 +14,19 @@ export default async function Home() {
   const stars = await getGitHubStars();
 
   return (
-    <>
+    <div className="sanctuary-canvas min-h-screen">
       <SiteNav stars={stars} />
       <main>
-        <HeroSection stars={stars} />
-        <DemoVideoSection />
-        <ThreeStageMagic />
+        <HeroSection />
         <FeaturesSection />
-        <OpenTranslationsSection />
-        <AudienceSection />
-        <ComparisonSection />
+        <AppGallerySection />
+        <HowItWorksSection />
         <PricingSection />
-        <TestimonialsSection />
+        <ComparisonSection />
         <FaqSection />
-        <QuickStartSection />
-        <SpiritualSection />
         <FinalCtaSection stars={stars} />
       </main>
       <SiteFooter />
-    </>
+    </div>
   );
 }
