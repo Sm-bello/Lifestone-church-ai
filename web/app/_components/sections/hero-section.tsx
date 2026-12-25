@@ -101,7 +101,7 @@ export function HeroSection() {
         >
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-cyan shadow-[0_0_8px_#19D7FF]" />
           <span className="truncate">
-            NEW IN v1.3.9: Story Behind Lifestone · 438 World Bibles · Audio Mode · 24 MB Smart Updates
+            NEW IN v1.3.10: Full macOS Parity (.dmg) · 438 World Bibles · Audio Mode · Smart Updates
           </span>
         </a>
 
@@ -133,7 +133,7 @@ export function HeroSection() {
         </div>
 
         <p className="mt-4 text-[13px] text-subtle-foreground">
-          Windows (Standard ~317 MB &amp; Lite ~47 MB) · Linux · macOS · No account required
+          Windows (Standard ~317 MB &amp; Lite ~47 MB) · macOS (Apple Silicon .dmg) · Linux · No account required
         </p>
 
         {/* Floating Live Sanctuary App Showcase Frame */}

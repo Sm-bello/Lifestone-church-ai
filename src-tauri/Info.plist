@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Lifestone listens to your sanctuary microphone to detect spoken Bible verses in real time using offline Whisper AI or optional cloud speech recognition.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Lifestone uses the local network for NDI broadcast overlays and OSC/HTTP remote control from church booth devices.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_ndi._tcp</string>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.utilities</string>
+</dict>
+</plist>

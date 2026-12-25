@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.9",
+  id: "cmd-release-alert-v1.3.10",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V139",
+  signature: "LS-CMD-OFFICIAL-V1310",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.9",
-  text: "New Build in Town — Lifestone v1.3.9 is now live! Visit Settings → About the Developer (or lifestone-church-ai.vercel.app/about) to read the story behind Lifestone, tap to zoom the founder portrait, and find optional voluntary support details (Selar Show Love plus USD, GBP, EUR & NGN bank accounts) — while Lifestone remains 100% free and offline forever.",
-  timestamp: 1798218000000,
+  releaseVersion: "1.3.10",
+  text: "New Build in Town — Lifestone v1.3.10 is now live! Full macOS parity (Apple Silicon .dmg) with native Microphone & NDI permissions, OS-aware HDMI/Audio/Updater guidance across Windows, macOS & Linux, plus everything from v1.3.9 including About the Developer & the global support hub.",
+  timestamp: 1798233000000,
 };
 
 export async function GET() {

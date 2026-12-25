@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "lifestone"
-version = "1.3.9"
+version = "1.3.10"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",

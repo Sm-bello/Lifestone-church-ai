@@ -21,19 +21,19 @@ import { usePlatform, type Platform } from "../../_lib/use-platform";
 import { SITE } from "../../_lib/site";
 import { cn } from "../../_lib/utils";
 
-export const CURRENT_VERSION = "v1.3.9";
+export const CURRENT_VERSION = "v1.3.10";
 
 export const DEFAULT_URLS: Record<"windows" | "windowsLite" | "mac" | "linux" | "other", string> = {
   windows:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone_1.3.9_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.10/Lifestone_1.3.10_x64-setup.exe",
   windowsLite:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone.Lite_1.3.9_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.10/Lifestone.Lite_1.3.10_x64-setup.exe",
   mac:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone_1.3.9_aarch64.dmg",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.10/Lifestone_1.3.10_aarch64.dmg",
   linux:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone_1.3.9_amd64.deb",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.10/Lifestone_1.3.10_amd64.deb",
   other:
-    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone_1.3.9_x64-setup.exe",
+    "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.10/Lifestone_1.3.10_x64-setup.exe",
 };
 
 // Direct browser download trigger via invisible anchor
@@ -72,6 +72,7 @@ export interface ResolvedReleaseUrls {
   windows: string;
   windowsLite: string;
   mac: string;
+  macAvailable: boolean;
   linux: string;
 }
 
@@ -96,7 +97,7 @@ export function resolveReleaseUrls(data: any): ResolvedReleaseUrls {
       !a.name?.toLowerCase().includes("smart-update") &&
       (a.name?.endsWith(".exe") || a.name?.endsWith(".msi"))
   );
-  const macAsset = assets.find((a) => a.name?.endsWith(".dmg"));
+  const macAsset = assets.find((a) => a.name?.toLowerCase().endsWith(".dmg"));
   const linuxAsset =
     assets.find((a) => a.name?.endsWith(".deb")) ||
     assets.find((a) => a.name?.endsWith(".AppImage"));
@@ -105,7 +106,8 @@ export function resolveReleaseUrls(data: any): ResolvedReleaseUrls {
     version,
     windows: standardAsset?.browser_download_url || DEFAULT_URLS.windows,
     windowsLite: liteAsset?.browser_download_url || DEFAULT_URLS.windowsLite,
-    mac: macAsset?.browser_download_url || DEFAULT_URLS.mac,
+    mac: macAsset?.browser_download_url || SITE.repo.releasesLatest,
+    macAvailable: Boolean(macAsset?.browser_download_url),
     linux: linuxAsset?.browser_download_url || DEFAULT_URLS.linux,
   };
 }
@@ -301,6 +303,7 @@ export function DownloadButton({
     windows: DEFAULT_URLS.windows,
     windowsLite: DEFAULT_URLS.windowsLite,
     mac: DEFAULT_URLS.mac,
+    macAvailable: true,
     linux: DEFAULT_URLS.linux,
   });
 
@@ -379,7 +382,9 @@ export function DownloadButton({
 
     if (activePlatform === "mac") {
       Icon = IconBrandApple;
-      defaultLabel = `Download for macOS (${version})`;
+      defaultLabel = releaseUrls.macAvailable
+        ? `Download for macOS (${version})`
+        : `macOS Releases (${version})`;
     } else if (activePlatform === "windows") {
       Icon = IconBrandWindows;
       defaultLabel = `Download for Windows (${version})`;

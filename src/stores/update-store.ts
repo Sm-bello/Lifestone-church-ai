@@ -14,7 +14,7 @@ import type { ReleaseAsset, SmartUpdatePlan, UpdateInfo } from "@/types/update"
 const GITHUB_API_LATEST =
   "https://api.github.com/repos/calvaryarmies/Lifestone-church-ai/releases/latest"
 const STORAGE_KEY = "lifestone_latest_update"
-const FALLBACK_VERSION = "1.3.9"
+const FALLBACK_VERSION = "1.3.10"
 
 interface GitHubLatestReleaseWire {
   tag_name?: string
@@ -586,7 +586,11 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
           ? formatMegabytes(smartPlan.asset.size)
           : null
         const desc = alreadyReady
-          ? `Lifestone v${version} is already downloaded & verified on your PC. Click to open Windows Setup whenever you're ready.`
+          ? editionInfo.platform === "macos"
+            ? `Lifestone v${version} (.dmg) is downloaded & verified. Click to open it and drag Lifestone into Applications.`
+            : editionInfo.platform === "linux"
+              ? `Lifestone v${version} is downloaded & verified. Click to open the installer package.`
+              : `Lifestone v${version} is already downloaded & verified on your PC. Click to open Windows Setup whenever you're ready.`
           : smartPlan?.kind === "smart-delta"
             ? `Smart In-App Update available (${sizeLabel} — saves ${formatMegabytes(smartPlan.savedBytes)} by keeping your existing AI engine). Click to review & approve data usage.`
             : sizeLabel

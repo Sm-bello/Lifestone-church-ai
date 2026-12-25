@@ -153,7 +153,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_9_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_10_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -161,7 +161,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_9_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_10_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -186,9 +186,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("💛 v1.3.9 Update: About the Developer Story & Global Support Hub!", {
+        toast("🍎 v1.3.10 Update: Full macOS Parity & Cross-Platform Polish!", {
           description:
-            "Open Settings → About the Developer to read the story behind Lifestone, tap to zoom the founder portrait, and optionally buy the builder a coffee from anywhere in the world.",
+            "Every latest Lifestone feature is now built & tuned for macOS (Apple Silicon .dmg), Windows, and Linux — with native Microphone/NDI permissions, OS-aware HDMI & Audio guidance, and smarter in-app updater prompts.",
           action: {
             label: "What's New",
             onClick: () => {
@@ -519,7 +519,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.9 New Features: About the Developer Story & Global Support Hub!"
+                    ? "v1.3.10 New Features: Full macOS Parity & Cross-Platform Polish!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -538,7 +538,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.9 New features: About the Developer Story & Global Support Hub"
+                      : "v1.3.10 New features: Full macOS Parity & Cross-Platform Polish"
                   }
                 />
               )}

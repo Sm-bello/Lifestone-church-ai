@@ -228,7 +228,7 @@ export function AudioModeHeaderControl() {
               useAudioModeStore
                 .getState()
                 .handlePlaybackUnsupported(
-                  "This chapter's audio stream format cannot play in Windows — try another Bible version or book."
+                  "This chapter's audio stream format cannot play on this device — try another Bible version or book."
                 )
               return
             }

@@ -184,7 +184,7 @@ function startLoadingEntry(
       video.addEventListener("error", () => {
         entry.failed = true
         entry.errorMessage =
-          "This video codec could not be decoded by Windows WebView. Please use a standard H.264 MP4 or WebM file."
+          "This video codec could not be decoded by this system's WebView. Please use a standard H.264 MP4 file (recommended for both Windows & macOS)."
         notifyEntryListeners(entry)
         console.warn(
           "[theme-video-pool] Failed decoding video:",

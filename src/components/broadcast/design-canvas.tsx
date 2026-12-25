@@ -391,7 +391,7 @@ export function DesignCanvas() {
         <span className="mx-2">·</span>
         <span>Zoom: {zoomLevel}%</span>
         <span className="mx-2">·</span>
-        <span>Scroll to pan, pinch/Ctrl+scroll to zoom</span>
+        <span>Scroll to pan, pinch/Cmd/Ctrl+scroll to zoom</span>
         <span className="mx-2">·</span>
         <span>
           {selectedElement ? (

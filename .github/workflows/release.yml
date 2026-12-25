@@ -7,9 +7,16 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      macos_only:
+        description: 'Build and upload only macOS (.dmg) assets to the current version release'
+        required: false
+        default: 'true'
+        type: boolean
 
 jobs:
   publish-tauri:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.macos_only == true) }}
     permissions:
       contents: write
     strategy:
@@ -121,8 +128,8 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — About the Developer Story & Global Sanctuary Support Hub'
-          releaseBody: '💛 New in v__VERSION__: Added spacious About the Developer experience in Settings (and on lifestone-church-ai.vercel.app/about) sharing An Anchor for Every Sanctuary — the vision and journey behind Lifestone — complete with an expandable tap-to-zoom founder portrait and voluntary Buy Me a Coffee support via Selar Show Love plus one-click copyable USD, GBP, EUR, and NGN bank details. Lifestone and all Scripture texts & audio remain 100% free and offline forever.'
+          releaseName: 'Lifestone v__VERSION__ — Full macOS Parity & Cross-Platform Sanctuary Polish'
+          releaseBody: '🍎 New in v__VERSION__: Full macOS (Apple Silicon .dmg) parity with Windows & Linux — adds native Microphone & Local Network (NDI/OSC) permissions (Info.plist + entitlements), macOS/Linux database & system NDI library discovery, OS-aware HDMI Extended Display & Sound Output guidance, and .dmg in-app update messaging. Also includes World Mode (438 offline Bibles), Audio Mode, Motion Video Themes, Desktop Sessions, 3-Step Search, and About the Developer.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
@@ -169,7 +176,7 @@ jobs:
       contents: write
     runs-on: macos-latest
     env:
-      MACOSX_DEPLOYMENT_TARGET: "10.15"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -180,16 +187,30 @@ jobs:
         shell: bash
         run: |
           mkdir -p data models/whisper models/minilm-onnx/onnx
+          mkdir -p src-tauri/target/release/build/examples
+          mkdir -p src-tauri/target/release/build/deps
           gh release download v1.0.0-models -p "lifestone.db" -D data/ || curl -fSL -o data/lifestone.db "https://github.com/Sm-bello/Lifestone-church-ai/releases/download/v1.0.0-models/lifestone.db"
           curl -sSL -o models/whisper/ggml-base.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
           curl -sSL -o models/whisper/ggml-tiny.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"
           gh release download v1.0.0-models -p "model.onnx" -D models/minilm-onnx/onnx/ || curl -fSL -o models/minilm-onnx/onnx/model.onnx "https://github.com/Sm-bello/Lifestone-church-ai/releases/download/v1.0.0-models/model.onnx"
+      - name: Verify Audio Bible API key secret is configured
+        env:
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$BIBLE_BRAIN_API_KEY" ]; then
+            echo "::error::Missing GitHub Actions secret BIBLE_BRAIN_API_KEY. Refusing to ship a macOS build without the baked Audio Bible key."
+            exit 1
+          fi
+          echo "BIBLE_BRAIN_API_KEY secret is configured for macOS build-time embedding."
       - uses: oven-sh/setup-bun@v1
         with:
           bun-version: latest
       - run: bun install
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri macOS
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build Tauri macOS (Apple Silicon)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -197,8 +218,15 @@ jobs:
           BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — About the Developer Story & Global Sanctuary Support Hub'
-          releaseBody: '💛 New in v__VERSION__: About the Developer story in Settings & website (/about), expandable tap-to-zoom founder portrait, and optional voluntary support via Selar Show Love plus USD, GBP, EUR, and NGN bank details.'
+          releaseName: 'Lifestone v__VERSION__ — Full macOS Parity & Cross-Platform Sanctuary Polish'
+          releaseBody: '🍎 New in v__VERSION__: Full macOS (Apple Silicon .dmg) parity with Windows & Linux — native Microphone & Local Network (NDI/OSC) permissions, system NDI library discovery, OS-aware HDMI/Audio/Updater guidance, plus World Mode, Audio Mode, Motion Video Themes, Desktop Sessions, 3-Step Search, and About the Developer.'
           releaseDraft: false
           prerelease: false
-          args: '--target aarch64-apple-darwin'
+          args: '--target aarch64-apple-darwin --bundles dmg'
+      - name: Verify Audio Bible API key embedded in macOS frontend bundle
+        env:
+          BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+        shell: bash
+        run: |
+          grep -rqF "$BIBLE_BRAIN_API_KEY" build/assets/ || { echo "::error::BIBLE_BRAIN_API_KEY was not embedded into macOS build/assets!"; exit 1; }
+          echo "Verified BIBLE_BRAIN_API_KEY is embedded in macOS frontend bundle."

@@ -133,6 +133,7 @@ function AudioSection() {
     setGain,
   } = useSettingsStore()
   const audioOutputs = useAudioOutputs()
+  const edition = useBuildEdition()
 
   const [devices, setDevices] = useState<DeviceInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -270,10 +271,20 @@ function AudioSection() {
           </SelectContent>
         </Select>
         <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
-          Choose your HDMI TV, sanctuary soundboard, or speakers for Audio Mode
-          chapter playback.{" "}
-          {!audioOutputs.hasHdmiOutput &&
-            "No HDMI audio device detected yet — connect an audio-capable HDMI display/projector and click Refresh."}
+          {edition.platform === "macos" ? (
+            <>
+              On macOS, select your HDMI TV, projector, or sanctuary soundboard
+              under <strong>System Settings → Sound → Output</strong> for Audio Mode
+              chapter playback.
+            </>
+          ) : (
+            <>
+              Choose your HDMI TV, sanctuary soundboard, or speakers for Audio Mode
+              chapter playback.{" "}
+              {!audioOutputs.hasHdmiOutput &&
+                "No HDMI audio device detected yet — connect an audio-capable HDMI display/projector and click Refresh."}
+            </>
+          )}
         </p>
       </div>
     </div>

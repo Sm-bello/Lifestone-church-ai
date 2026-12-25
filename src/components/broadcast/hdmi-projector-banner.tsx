@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { useBroadcastStore } from "@/stores"
+import { useBuildEdition } from "@/hooks/use-build-edition"
 import type { HdmiMonitorState } from "@/hooks/use-hdmi-monitor"
 import type { Monitor as TauriMonitor } from "@tauri-apps/api/window"
 
@@ -117,6 +118,9 @@ export function HdmiProjectorBanner({
   const [launching, setLaunching] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [switchingExtend, setSwitchingExtend] = useState(false)
+  const edition = useBuildEdition()
+  const isWindows = edition.platform === "windows"
+  const isMac = edition.platform === "macos"
 
   useEffect(() => {
     if (initialStep) {
@@ -308,7 +312,7 @@ export function HdmiProjectorBanner({
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          {(isDuplicateMode || monitors.length <= 1) && (
+          {isWindows && (isDuplicateMode || monitors.length <= 1) && (
             <Button
               variant="outline"
               size="xs"
@@ -342,7 +346,20 @@ export function HdmiProjectorBanner({
         </div>
       </div>
 
-      {isDuplicateMode && (
+      {isMac && monitors.length <= 1 && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-[0.7rem] text-cyan-200">
+          <span className="flex items-center gap-1.5">
+            <AlertTriangleIcon className="size-3.5 shrink-0 text-cyan-400" />
+            <span>
+              Using a MacBook with HDMI? If your TV mirrors your screen, open{" "}
+              <strong>System Settings → Displays</strong> and choose{" "}
+              <strong>Use as Extended Display</strong>, then click <strong>Refresh Displays</strong>.
+            </span>
+          </span>
+        </div>
+      )}
+
+      {isWindows && isDuplicateMode && (
         <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.7rem] text-amber-200">
           <span className="flex items-center gap-1.5">
             <AlertTriangleIcon className="size-3.5 shrink-0 text-amber-400" />
@@ -380,7 +397,7 @@ export function HdmiProjectorBanner({
         <p className="text-center text-[0.625rem] text-muted-foreground">
           {selectedMonitorIdx === 0 ? (
             <>
-              Projecting on <span className="font-medium text-amber-300">Primary Laptop Screen</span> will cover this window (press <kbd className="rounded bg-muted px-1">Esc</kbd> anytime to exit). Connect HDMI in <strong>Extend</strong> mode for a separate projector screen.
+              Projecting on <span className="font-medium text-amber-300">Primary Laptop Screen</span> will cover this window (press <kbd className="rounded bg-muted px-1">Esc</kbd> anytime to exit). Connect HDMI in <strong>{isMac ? "Extended Display" : "Extend"}</strong> mode for a separate projector screen.
             </>
           ) : (
             <>

@@ -386,7 +386,13 @@ impl Drop for ActiveNdiSession {
 
 fn resolve_library_path() -> Result<PathBuf, NdiError> {
     let candidates: Vec<&str> = if cfg!(target_os = "macos") {
-        vec!["sdk/ndi/macos/libndi.dylib"]
+        vec![
+            "sdk/ndi/macos/libndi.dylib",
+            "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
+            "/Library/Application Support/NewTek/NDI/libndi.dylib",
+            "/usr/local/lib/libndi.dylib",
+            "/opt/homebrew/lib/libndi.dylib",
+        ]
     } else if cfg!(target_os = "windows") {
         vec!["sdk/ndi/windows/Processing.NDI.Lib.x64.dll"]
     } else {
@@ -402,7 +408,12 @@ fn resolve_library_path() -> Result<PathBuf, NdiError> {
         if candidate.is_empty() {
             continue;
         }
-        let absolute = base.join(candidate);
+        let path = Path::new(candidate);
+        let absolute = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            base.join(candidate)
+        };
         if absolute.exists() {
             return Ok(absolute);
         }

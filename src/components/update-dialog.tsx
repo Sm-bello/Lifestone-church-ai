@@ -248,9 +248,11 @@ export function UpdateDialog() {
                     <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
                       <CheckCircle2Icon className="size-4 shrink-0 text-emerald-400" />
                       <span>
-                        Update verified &amp; ready on disk! Click below to close
-                        Lifestone and open the Windows Setup Wizard for v
-                        {latestRelease.version}.
+                        {editionInfo.platform === "macos"
+                          ? `Update verified & ready on disk! Click below to open the macOS disk image (.dmg) for v${latestRelease.version} and drag Lifestone into Applications (your Bible packs, themes & sessions stay intact).`
+                          : editionInfo.platform === "linux"
+                            ? `Update verified & ready on disk! Click below to open the Linux package for v${latestRelease.version}.`
+                            : `Update verified & ready on disk! Click below to close Lifestone and open the Windows Setup Wizard for v${latestRelease.version}.`}
                       </span>
                     </div>
                     <Button
@@ -261,8 +263,16 @@ export function UpdateDialog() {
                     >
                       <RocketIcon className="size-3.5" />
                       {downloadStatus === "applying"
-                        ? "Opening Windows Setup Wizard…"
-                        : `Install v${latestRelease.version} & Open Windows Setup`}
+                        ? editionInfo.platform === "macos"
+                          ? "Opening macOS Disk Image…"
+                          : editionInfo.platform === "linux"
+                            ? "Opening Linux Package…"
+                            : "Opening Windows Setup Wizard…"
+                        : editionInfo.platform === "macos"
+                          ? `Open v${latestRelease.version} Disk Image (.dmg)`
+                          : editionInfo.platform === "linux"
+                            ? `Open v${latestRelease.version} Linux Package`
+                            : `Install v${latestRelease.version} & Open Windows Setup`}
                     </Button>
                   </div>
                 )}
@@ -322,41 +332,42 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.9 */}
+            {/* Feature Spotlight Card for v1.3.10 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.9 • About the Developer &amp; Global Support Hub
+                  What&apos;s New in v1.3.10 • Full macOS Parity &amp; Cross-Platform Polish
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                The Story Behind Lifestone + Voluntary Global &amp; Local Support
+                Every Lifestone Feature Now Live &amp; Tuned for macOS, Windows &amp; Linux
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
-                  <span className="text-amber-400">📖</span>
+                  <span className="text-emerald-400">🍎</span>
                   <span>
-                    <strong>About the Developer (Settings):</strong> Read{" "}
-                    <em>An Anchor for Every Sanctuary</em> — the vision and journey
-                    behind Lifestone, with an expandable tap-to-zoom founder portrait.
+                    <strong>Full macOS Apple Silicon Build &amp; Permissions:</strong>{" "}
+                    Fresh macOS `.dmg` with World Mode, Audio Mode, Motion Video Themes,
+                    Desktop Sessions, 3-Step Search, About the Developer, plus native
+                    Microphone, Local Network (NDI/OSC), and system NDI library detection.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-emerald-400">☕</span>
+                  <span className="text-amber-400">🖥️</span>
                   <span>
-                    <strong>Buy the Builder a Coffee Anywhere:</strong> Optional
-                    voluntary appreciation via Selar Show Love plus one-click copyable
-                    USD, GBP, EUR, and NGN transfer details — while Lifestone and all
-                    Scripture packs remain 100% free forever.
+                    <strong>OS-Aware HDMI, Audio &amp; Updater Guidance:</strong>{" "}
+                    Tailored macOS instructions for Extended Display projection, HDMI
+                    Sound Output routing, and `.dmg` in-app updates alongside Windows
+                    Add/Re-install Smart Updates.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-cyan-400">🔄</span>
+                  <span className="text-cyan-400">📖</span>
                   <span>
-                    <strong>Monthly eBible.org Sync &amp; Quiet Updates:</strong>{" "}
-                    Includes zero-waste ETag checks and service-safe background pack
-                    updates from v1.3.8.
+                    <strong>About the Developer &amp; Support Hub:</strong> Includes the
+                    full story, tap-to-zoom portrait, and optional Selar + USD/GBP/EUR/NGN
+                    support details from v1.3.9.
                   </span>
                 </li>
               </ul>

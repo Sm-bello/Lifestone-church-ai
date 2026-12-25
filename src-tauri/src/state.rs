@@ -277,10 +277,17 @@ pub fn find_bible_db_fallback() -> Option<std::path::PathBuf> {
             candidates.push(exe_dir.join("resources").join("data").join("lifestone.db"));
             candidates.push(exe_dir.join("resources").join("lifestone.db"));
             candidates.push(exe_dir.join("lifestone.db"));
+            // macOS `.app/Contents/MacOS/<bin>` -> `../Resources/...`
+            if let Some(contents_dir) = exe_dir.parent() {
+                let res = contents_dir.join("Resources");
+                candidates.push(res.join("_up_").join("data").join("lifestone.db"));
+                candidates.push(res.join("data").join("lifestone.db"));
+                candidates.push(res.join("lifestone.db"));
+            }
         }
     }
 
-    // 2. User Local AppData (vaulted Bible DB from Smart Updates + bundled paths)
+    // 2. User Local AppData on Windows (vaulted Bible DB from Smart Updates + bundled paths)
     if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
         let vault_db = std::path::PathBuf::from(&local_appdata)
             .join("com.lifestone.church")
@@ -294,7 +301,7 @@ pub fn find_bible_db_fallback() -> Option<std::path::PathBuf> {
         candidates.push(p.join("lifestone.db"));
     }
 
-    // 3. User Roaming AppData
+    // 3. User Roaming AppData on Windows
     if let Ok(appdata) = std::env::var("APPDATA") {
         let p1 = std::path::PathBuf::from(&appdata).join("com.lifestone.church");
         candidates.push(p1.join("lifestone.db"));
@@ -302,7 +309,24 @@ pub fn find_bible_db_fallback() -> Option<std::path::PathBuf> {
         candidates.push(p2.join("lifestone.db"));
     }
 
-    // 4. Development workspace fallback
+    // 4. macOS Application Support & Linux XDG data directories
+    if let Ok(home) = std::env::var("HOME") {
+        let mac_support = std::path::PathBuf::from(&home)
+            .join("Library")
+            .join("Application Support")
+            .join("com.lifestone.church");
+        candidates.push(mac_support.join("bible_vault").join("lifestone.db"));
+        candidates.push(mac_support.join("lifestone.db"));
+
+        let xdg_base = std::env::var("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::PathBuf::from(&home).join(".local").join("share"));
+        let linux_data = xdg_base.join("com.lifestone.church");
+        candidates.push(linux_data.join("bible_vault").join("lifestone.db"));
+        candidates.push(linux_data.join("lifestone.db"));
+    }
+
+    // 5. Development workspace fallback
     candidates.push(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/lifestone.db")
     );

@@ -50,16 +50,10 @@ fn open_external_url(url: String) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        if !std::process::Command::new("open")
-            .args(["-a", "Google Chrome", &url])
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            std::process::Command::new("open")
-                .arg(&url)
-                .spawn()
-                .map_err(|e| e.to_string())?;
-        }
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
 
     #[cfg(target_os = "linux")]
