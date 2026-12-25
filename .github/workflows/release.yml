@@ -13,6 +13,23 @@ on:
         required: false
         default: 'true'
         type: boolean
+      macos_runner:
+        description: 'GitHub-hosted macOS runner label'
+        required: false
+        default: 'macos-15'
+        type: choice
+        options:
+          - macos-15
+          - macos-14
+          - macos-15-intel
+      macos_target:
+        description: 'macOS target architecture'
+        required: false
+        default: 'aarch64-apple-darwin'
+        type: choice
+        options:
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
 
 jobs:
   publish-tauri:
@@ -174,13 +191,16 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: false
+      - name: Ensure CMake is available (macOS)
+        shell: bash
+        run: command -v cmake >/dev/null 2>&1 || brew install cmake
       - name: Fetch Core AI Models
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -209,8 +229,8 @@ jobs:
       - run: bun install
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
-      - name: Build Tauri macOS (Apple Silicon)
+          targets: ${{ inputs.macos_target || 'aarch64-apple-darwin' }}
+      - name: Build Tauri macOS
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -222,7 +242,7 @@ jobs:
           releaseBody: '🍎 New in v__VERSION__: Full macOS (Apple Silicon .dmg) parity with Windows & Linux — native Microphone & Local Network (NDI/OSC) permissions, system NDI library discovery, OS-aware HDMI/Audio/Updater guidance, plus World Mode, Audio Mode, Motion Video Themes, Desktop Sessions, 3-Step Search, and About the Developer.'
           releaseDraft: false
           prerelease: false
-          args: '--target aarch64-apple-darwin --bundles dmg'
+          args: --target ${{ inputs.macos_target || 'aarch64-apple-darwin' }} --bundles dmg
       - name: Verify Audio Bible API key embedded in macOS frontend bundle
         env:
           BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
