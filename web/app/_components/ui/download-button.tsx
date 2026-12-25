@@ -97,7 +97,10 @@ export function resolveReleaseUrls(data: any): ResolvedReleaseUrls {
       !a.name?.toLowerCase().includes("smart-update") &&
       (a.name?.endsWith(".exe") || a.name?.endsWith(".msi"))
   );
-  const macAsset = assets.find((a) => a.name?.toLowerCase().endsWith(".dmg"));
+  const macAsset =
+    assets.find((a) => a.name?.toLowerCase().includes("aarch64") && a.name?.toLowerCase().endsWith(".dmg")) ||
+    assets.find((a) => a.name?.toLowerCase().includes("universal") && a.name?.toLowerCase().endsWith(".dmg")) ||
+    assets.find((a) => a.name?.toLowerCase().endsWith(".dmg"));
   const linuxAsset =
     assets.find((a) => a.name?.endsWith(".deb")) ||
     assets.find((a) => a.name?.endsWith(".AppImage"));

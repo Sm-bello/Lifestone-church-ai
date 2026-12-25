@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": [
+      "../models/whisper/ggml-base.bin",
+      "../models/whisper/ggml-tiny.bin",
+      "../data/lifestone.db"
+    ]
+  }
+}

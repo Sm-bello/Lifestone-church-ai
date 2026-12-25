@@ -179,7 +179,7 @@ export function PricingSection() {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground transition-colors hover:text-accent-cyan"
         >
-          <span>Also available for macOS (Apple Silicon .dmg) &amp; Linux (.deb / .AppImage) on GitHub Releases</span>
+          <span>Also available for macOS (.dmg) &amp; Linux (.deb / .AppImage) on GitHub Releases</span>
           <IconArrowRight size={14} aria-hidden />
         </a>
       </Container>

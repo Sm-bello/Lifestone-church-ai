@@ -133,7 +133,7 @@ export function HeroSection() {
         </div>
 
         <p className="mt-4 text-[13px] text-subtle-foreground">
-          Windows (Standard ~317 MB &amp; Lite ~47 MB) · macOS (Apple Silicon .dmg) · Linux · No account required
+          Windows (Standard ~317 MB &amp; Lite ~47 MB) · macOS (.dmg) · Linux · No account required
         </p>
 
         {/* Floating Live Sanctuary App Showcase Frame */}

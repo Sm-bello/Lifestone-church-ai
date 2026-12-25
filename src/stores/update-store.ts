@@ -169,7 +169,21 @@ export function selectSmartUpdateAsset(
   }
 
   if (edition.platform === "macos") {
-    const dmg = assets.find((a) => a.name.toLowerCase().endsWith(".dmg"))
+    const isArmHint =
+      typeof navigator !== "undefined" && /arm|apple/i.test(navigator.userAgent)
+    const dmg =
+      (isArmHint
+        ? assets.find(
+            (a) =>
+              a.name.toLowerCase().includes("aarch64") &&
+              a.name.toLowerCase().endsWith(".dmg")
+          )
+        : assets.find(
+            (a) =>
+              (a.name.toLowerCase().includes("x64") ||
+                a.name.toLowerCase().includes("x86_64")) &&
+              a.name.toLowerCase().endsWith(".dmg")
+          )) ?? assets.find((a) => a.name.toLowerCase().endsWith(".dmg"))
     return dmg
       ? { kind: "full", asset: dmg, fullAsset: dmg, savedBytes: 0 }
       : null

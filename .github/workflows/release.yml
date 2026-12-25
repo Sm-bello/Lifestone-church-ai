@@ -239,10 +239,10 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Lifestone v__VERSION__ — Full macOS Parity & Cross-Platform Sanctuary Polish'
-          releaseBody: '🍎 New in v__VERSION__: Full macOS (Apple Silicon .dmg) parity with Windows & Linux — native Microphone & Local Network (NDI/OSC) permissions, system NDI library discovery, OS-aware HDMI/Audio/Updater guidance, plus World Mode, Audio Mode, Motion Video Themes, Desktop Sessions, 3-Step Search, and About the Developer.'
+          releaseBody: '🍎 New in v__VERSION__: Full macOS (.dmg) parity with Windows & Linux — native Microphone & Local Network (NDI/OSC) permissions, system NDI library discovery, OS-aware HDMI/Audio/Updater guidance, plus World Mode, Audio Mode, Motion Video Themes, Desktop Sessions, 3-Step Search, and About the Developer.'
           releaseDraft: false
           prerelease: false
-          args: --target ${{ inputs.macos_target || 'aarch64-apple-darwin' }} --bundles dmg
+          args: ${{ (inputs.macos_target == 'x86_64-apple-darwin') && '--config src-tauri/tauri.macos-intel.conf.json --target x86_64-apple-darwin --bundles dmg -- --no-default-features --features whisper' || '--target aarch64-apple-darwin --bundles dmg' }}
       - name: Verify Audio Bible API key embedded in macOS frontend bundle
         env:
           BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
