@@ -43,6 +43,7 @@ const GROUPS = [
   {
     heading: "Open Lineage",
     links: [
+      { label: "About the Developer", href: "/about" },
       { label: "Credits & Licences", href: "/credits" },
       { label: "Rhema by OpenBezal (MIT)", href: SITE.attribution.rhemaUrl, external: true },
       { label: "BibliaTodo (NTBT)", href: SITE.attribution.bibliatodoUrl, external: true },

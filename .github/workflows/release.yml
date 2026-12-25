@@ -121,8 +121,8 @@ jobs:
           GGML_AVX512: 'OFF'
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Monthly eBible.org Sync & Service-Safe Quiet Pack Updates'
-          releaseBody: '🔄 New in v__VERSION__: Automated monthly differential sync with eBible.org (rebuilds only updated/new cleared translations on the 1st of each month, keeps versioned grace assets, auto-spills shards, and flags license/white-to-gray changes). Inside Lifestone, World Mode now uses HTTP 304 ETag catalog checks (<1 KB when unchanged), keeps Default Lifestone 100% offline, displays a subtle update dot & Update All (size shown) button, and adds an opt-in Auto-update installed packs toggle (OFF by default) that quietly refreshes only your installed packs when idle and off metered data.'
+          releaseName: 'Lifestone v__VERSION__ — About the Developer Story & Global Sanctuary Support Hub'
+          releaseBody: '💛 New in v__VERSION__: Added spacious About the Developer experience in Settings (and on lifestone-church-ai.vercel.app/about) sharing An Anchor for Every Sanctuary — the vision and journey behind Lifestone — complete with an expandable tap-to-zoom founder portrait and voluntary Buy Me a Coffee support via Selar Show Love plus one-click copyable USD, GBP, EUR, and NGN bank details. Lifestone and all Scripture texts & audio remain 100% free and offline forever.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
@@ -197,8 +197,8 @@ jobs:
           BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Lifestone v__VERSION__ — Monthly eBible.org Sync & Service-Safe Quiet Pack Updates'
-          releaseBody: '🔄 New in v__VERSION__: Monthly differential eBible.org catalog sync, zero-waste HTTP 304 ETag catalog checks, subtle update badge, and service-safe opt-in Auto-update installed packs toggle.'
+          releaseName: 'Lifestone v__VERSION__ — About the Developer Story & Global Sanctuary Support Hub'
+          releaseBody: '💛 New in v__VERSION__: About the Developer story in Settings & website (/about), expandable tap-to-zoom founder portrait, and optional voluntary support via Selar Show Love plus USD, GBP, EUR, and NGN bank details.'
           releaseDraft: false
           prerelease: false
           args: '--target aarch64-apple-darwin'

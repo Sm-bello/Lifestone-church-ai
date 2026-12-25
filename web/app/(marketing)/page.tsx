@@ -6,6 +6,7 @@ import { HowItWorksSection } from "../_components/sections/how-it-works-section"
 import { PricingSection } from "../_components/sections/pricing-section";
 import { ComparisonSection } from "../_components/sections/comparison-section";
 import { FaqSection } from "../_components/sections/faq-section";
+import { DeveloperTeaserSection } from "../_components/sections/developer-teaser-section";
 import { FinalCtaSection } from "../_components/sections/final-cta-section";
 import { SiteFooter } from "../_components/sections/site-footer";
 import { getGitHubStars } from "../_lib/site";
@@ -24,6 +25,7 @@ export default async function Home() {
         <PricingSection />
         <ComparisonSection />
         <FaqSection />
+        <DeveloperTeaserSection />
         <FinalCtaSection stars={stars} />
       </main>
       <SiteFooter />

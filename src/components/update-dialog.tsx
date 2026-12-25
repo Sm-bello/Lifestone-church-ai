@@ -322,43 +322,41 @@ export function UpdateDialog() {
           </div>
         ) : (
           <div className="space-y-4 pt-2">
-            {/* Feature Spotlight Card for v1.3.8 */}
+            {/* Feature Spotlight Card for v1.3.9 */}
             <div className="space-y-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 text-left">
               <div className="flex items-center gap-2">
                 <span className="flex size-2 animate-pulse rounded-full bg-cyan-400" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  What&apos;s New in v1.3.8 • Monthly eBible.org Sync &amp; Quiet Updater
+                  What&apos;s New in v1.3.9 • About the Developer &amp; Global Support Hub
                 </span>
               </div>
               <h4 className="text-sm font-semibold text-foreground">
-                Automatic Monthly eBible.org Pack Sync + Service-Safe Quiet Updates
+                The Story Behind Lifestone + Voluntary Global &amp; Local Support
               </h4>
               <ul className="space-y-2 pt-1 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
-                  <span className="text-emerald-400">🔄</span>
+                  <span className="text-amber-400">📖</span>
                   <span>
-                    <strong>Monthly Differential eBible.org Sync:</strong> Our GitHub
-                    Releases catalog now refreshes politely on the 1st of every month,
-                    rebuilding only updated or newly cleared translations while keeping
-                    versioned grace copies and strict license checks.
+                    <strong>About the Developer (Settings):</strong> Read{" "}
+                    <em>An Anchor for Every Sanctuary</em> — the vision and journey
+                    behind Lifestone, with an expandable tap-to-zoom founder portrait.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-amber-400">📡</span>
+                  <span className="text-emerald-400">☕</span>
                   <span>
-                    <strong>Zero-Waste ETag Checks &amp; Quiet Auto-Update:</strong>{" "}
-                    Unchanged catalog checks return <code>HTTP 304</code> (0 body bytes).
-                    Flip on <strong>Auto-update installed packs</strong> in World Mode to
-                    refresh only your installed Bibles when idle and off metered data —
-                    or click the subtle <strong>Update</strong> button anytime.
+                    <strong>Buy the Builder a Coffee Anywhere:</strong> Optional
+                    voluntary appreciation via Selar Show Love plus one-click copyable
+                    USD, GBP, EUR, and NGN transfer details — while Lifestone and all
+                    Scripture packs remain 100% free forever.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-cyan-400">🛡️</span>
+                  <span className="text-cyan-400">🔄</span>
                   <span>
-                    <strong>Safe During Live Worship:</strong> Background updates pause
-                    automatically while projecting Live or transcribing, and swap
-                    atomically with rollback once you&apos;re idle.
+                    <strong>Monthly eBible.org Sync &amp; Quiet Updates:</strong>{" "}
+                    Includes zero-waste ETag checks and service-safe background pack
+                    updates from v1.3.8.
                   </span>
                 </li>
               </ul>

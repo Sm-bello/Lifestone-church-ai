@@ -153,7 +153,7 @@ export function TransportBar() {
 
   const [hasSeenHymnNotification, setHasSeenHymnNotification] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("lifestone_v1_3_8_announcement_seen") === "true"
+      return localStorage.getItem("lifestone_v1_3_9_announcement_seen") === "true"
     } catch {
       return false
     }
@@ -161,7 +161,7 @@ export function TransportBar() {
 
   const dismissHymnNotification = useCallback(() => {
     try {
-      localStorage.setItem("lifestone_v1_3_8_announcement_seen", "true")
+      localStorage.setItem("lifestone_v1_3_9_announcement_seen", "true")
     } catch {
       // non-fatal
     }
@@ -186,9 +186,9 @@ export function TransportBar() {
   useEffect(() => {
     if (!hasSeenHymnNotification) {
       const timer = setTimeout(() => {
-        toast("🌍 v1.3.8 Update: Auto-Synced eBible.org Packs & Quiet Updater!", {
+        toast("💛 v1.3.9 Update: About the Developer Story & Global Support Hub!", {
           description:
-            "World Mode now checks for monthly eBible.org updates with <1 KB ETag checks, shows a subtle update badge, and offers an optional quiet auto-updater that pauses while projecting live or on metered data.",
+            "Open Settings → About the Developer to read the story behind Lifestone, tap to zoom the founder portrait, and optionally buy the builder a coffee from anywhere in the world.",
           action: {
             label: "What's New",
             onClick: () => {
@@ -519,7 +519,7 @@ export function TransportBar() {
                   hasUpdate
                     ? `New update available: v${latestRelease?.version}`
                     : !hasSeenHymnNotification
-                    ? "v1.3.8 New Features: Auto-Synced eBible.org Packs & Quiet Updater!"
+                    ? "v1.3.9 New Features: About the Developer Story & Global Support Hub!"
                     : "Notifications & Updates"
                 }
                 onClick={() => {
@@ -538,7 +538,7 @@ export function TransportBar() {
                   title={
                     hasUpdate
                       ? `New release available: v${latestRelease?.version}`
-                      : "v1.3.8 New features: Auto-Synced eBible.org Packs & Quiet Updater"
+                      : "v1.3.9 New features: About the Developer Story & Global Support Hub"
                   }
                 />
               )}

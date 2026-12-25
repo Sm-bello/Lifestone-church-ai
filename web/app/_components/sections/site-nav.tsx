@@ -15,6 +15,7 @@ const LINKS: ReadonlyArray<NavLink> = [
   { href: "/#gallery", label: "Gallery" },
   { href: "/#how-it-works", label: "Workflow" },
   { href: "/#pricing", label: "Builds" },
+  { href: "/about", label: "About" },
   { href: "/docs", label: "Docs" },
   { href: "/credits", label: "Credits" },
 ];

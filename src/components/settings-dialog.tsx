@@ -47,6 +47,7 @@ import {
   WifiIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
+  HeartHandshakeIcon,
 } from "lucide-react"
 import { useSettingsStore, useBroadcastStore, useWorldStore, useAudioModeStore } from "@/stores"
 import { useAudioOutputs } from "@/hooks/use-audio-outputs"
@@ -55,6 +56,7 @@ import { resolveBuildTimeBibleBrainKey } from "@/lib/bible-brain-provider"
 import { useTutorialStore } from "@/stores/tutorial-store"
 import { useSettingsDialogStore } from "@/lib/settings-dialog"
 import { CreditsListContent } from "@/components/credits-dialog"
+import { DeveloperStorySection } from "@/components/developer-story-section"
 import { openExternalUrl } from "@/lib/open-external"
 import {
   TRANSLATION_ATTRIBUTIONS,
@@ -67,7 +69,7 @@ import type { DeviceInfo } from "@/types/audio"
 /*  Nav definition                                                            */
 /* -------------------------------------------------------------------------- */
 
-type NavSection = "audio" | "speech" | "bible" | "display" | "api-keys" | "remote" | "credits" | "help"
+type NavSection = "audio" | "speech" | "bible" | "display" | "api-keys" | "remote" | "credits" | "help" | "developer"
 
 const navItems: { name: string; id: NavSection; icon: React.ReactNode }[] = [
   {
@@ -109,6 +111,11 @@ const navItems: { name: string; id: NavSection; icon: React.ReactNode }[] = [
     name: "Help",
     id: "help",
     icon: <HelpCircleIcon strokeWidth={2} />,
+  },
+  {
+    name: "About the Developer",
+    id: "developer",
+    icon: <HeartHandshakeIcon strokeWidth={2} className="text-amber-400" />,
   },
 ]
 
@@ -775,6 +782,7 @@ const sectionTitles: Record<NavSection, string> = {
   "api-keys": "API Keys",
   credits: "About Lifestone — Credits & Licences",
   help: "Help",
+  developer: "About the Developer — Story & Voluntary Support",
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1324,6 +1332,7 @@ const sectionComponents: Record<NavSection, React.FC> = {
   "api-keys": ApiKeysSection,
   credits: CreditsSection,
   help: HelpSection,
+  developer: DeveloperStorySection,
 }
 
 /*  Main dialog                                                               */
@@ -1354,10 +1363,10 @@ export function SettingsDialog() {
           <SettingsIcon className="size-3.5" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="overflow-hidden p-0 md:max-h-[600px] md:max-w-[800px] lg:max-w-[900px]">
+      <DialogContent className="overflow-hidden p-0 md:max-h-[82vh] md:max-w-[860px] lg:max-w-[960px]">
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <DialogDescription className="sr-only">
-          Configure audio, display mode, and API keys.
+          Configure audio, display mode, API keys, and learn about the developer.
         </DialogDescription>
         <SidebarProvider className="items-start">
           <Sidebar collapsible="none" className="hidden md:flex">
@@ -1384,13 +1393,13 @@ export function SettingsDialog() {
               </SidebarGroup>
             </SidebarContent>
           </Sidebar>
-          <main className="flex h-[580px] flex-1 flex-col overflow-hidden">
+          <main className="flex h-[min(78vh,660px)] flex-1 flex-col overflow-hidden">
             <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border">
-              <div className="flex items-center gap-2 px-4">
+              <div className="flex items-center gap-2 px-5 font-medium">
                 {sectionTitles[activeSection]}
               </div>
             </header>
-            <div className="flex flex-1 flex-col overflow-y-auto p-4">
+            <div className="flex flex-1 flex-col overflow-y-auto p-5">
               <ActiveContent />
             </div>
           </main>

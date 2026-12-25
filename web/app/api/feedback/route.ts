@@ -10,16 +10,16 @@ export const dynamic = "force-static";
 export const revalidate = false;
 
 const LATEST_RELEASE_BROADCAST_NOTICE: FeedbackMessage = {
-  id: "cmd-release-alert-v1.3.8",
+  id: "cmd-release-alert-v1.3.9",
   nodeId: "global-broadcast",
-  signature: "LS-CMD-OFFICIAL-V138",
+  signature: "LS-CMD-OFFICIAL-V139",
   sender: "developer",
   senderName: "Lifestone Command Center",
   category: "update-notice",
   isUpdateNotice: true,
-  releaseVersion: "1.3.8",
-  text: "New Build in Town — Lifestone v1.3.8 is now live! World Mode packs now stay fresh via a polite monthly eBible.org GitHub sync (differential rebuilds, versioned grace assets & automatic license checks), paired with zero-waste HTTP 304 ETag checks, a subtle update dot, and an optional Auto-update installed packs toggle that pauses while projecting live or on metered data.",
-  timestamp: 1797398000000,
+  releaseVersion: "1.3.9",
+  text: "New Build in Town — Lifestone v1.3.9 is now live! Visit Settings → About the Developer (or lifestone-church-ai.vercel.app/about) to read the story behind Lifestone, tap to zoom the founder portrait, and find optional voluntary support details (Selar Show Love plus USD, GBP, EUR & NGN bank accounts) — while Lifestone remains 100% free and offline forever.",
+  timestamp: 1798218000000,
 };
 
 export async function GET() {

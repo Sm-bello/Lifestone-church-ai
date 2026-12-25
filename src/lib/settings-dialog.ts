@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-type SettingsSection = "audio" | "speech" | "bible" | "display" | "remote" | "api-keys" | "credits" | "help"
+type SettingsSection = "audio" | "speech" | "bible" | "display" | "remote" | "api-keys" | "credits" | "help" | "developer"
 
 interface SettingsDialogState {
   isOpen: boolean

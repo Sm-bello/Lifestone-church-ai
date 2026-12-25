@@ -47,10 +47,10 @@ export function StructuredData() {
         applicationCategory: "MultimediaApplication",
         operatingSystem: SITE.operatingSystems.join(", "),
         downloadUrl:
-          "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone_1.3.8_x64-setup.exe",
+          "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone_1.3.9_x64-setup.exe",
         installUrl:
-          "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.8/Lifestone_1.3.8_x64-setup.exe",
-        softwareVersion: "1.3.8",
+          "https://github.com/calvaryarmies/Lifestone-church-ai/releases/download/v1.3.9/Lifestone_1.3.9_x64-setup.exe",
+        softwareVersion: "1.3.9",
         license: "https://opensource.org/licenses/MIT",
         isAccessibleForFree: true,
         offers: {
