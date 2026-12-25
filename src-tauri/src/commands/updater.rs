@@ -1,7 +1,9 @@
 #![expect(clippy::needless_pass_by_value, reason = "tauri command extractors require owned parameters")]
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
+#[cfg(target_os = "windows")]
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

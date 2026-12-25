@@ -230,7 +230,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ inputs.macos_target || 'aarch64-apple-darwin' }}
-      - name: Build Tauri macOS
+      - name: Build Tauri macOS (.app bundle)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -242,11 +242,35 @@ jobs:
           releaseBody: '🍎 New in v__VERSION__: Full macOS (.dmg) parity with Windows & Linux — native Microphone & Local Network (NDI/OSC) permissions, system NDI library discovery, OS-aware HDMI/Audio/Updater guidance, plus World Mode, Audio Mode, Motion Video Themes, Desktop Sessions, 3-Step Search, and About the Developer.'
           releaseDraft: false
           prerelease: false
-          args: ${{ (inputs.macos_target == 'x86_64-apple-darwin') && '--config src-tauri/tauri.macos-intel.conf.json --target x86_64-apple-darwin --bundles dmg -- --no-default-features --features whisper' || '--target aarch64-apple-darwin --bundles dmg' }}
-      - name: Verify Audio Bible API key embedded in macOS frontend bundle
+          args: ${{ (inputs.macos_target == 'x86_64-apple-darwin') && '--config src-tauri/tauri.macos-intel.conf.json --target x86_64-apple-darwin --bundles app -- --no-default-features --features whisper' || '--target aarch64-apple-darwin --bundles app' }}
+      - name: Verify Audio Bible API key & Info.plist permissions in macOS bundle
         env:
           BIBLE_BRAIN_API_KEY: ${{ secrets.BIBLE_BRAIN_API_KEY }}
+          MACOS_TARGET: ${{ inputs.macos_target || 'aarch64-apple-darwin' }}
         shell: bash
         run: |
           grep -rqF "$BIBLE_BRAIN_API_KEY" build/assets/ || { echo "::error::BIBLE_BRAIN_API_KEY was not embedded into macOS build/assets!"; exit 1; }
-          echo "Verified BIBLE_BRAIN_API_KEY is embedded in macOS frontend bundle."
+          APP_BUNDLE="src-tauri/target/${MACOS_TARGET}/release/bundle/macos/Lifestone.app"
+          test -d "$APP_BUNDLE" || { echo "::error::Lifestone.app not found at $APP_BUNDLE"; exit 1; }
+          grep -q "NSMicrophoneUsageDescription" "$APP_BUNDLE/Contents/Info.plist" || { echo "::error::Missing NSMicrophoneUsageDescription in Info.plist"; exit 1; }
+          grep -q "NSLocalNetworkUsageDescription" "$APP_BUNDLE/Contents/Info.plist" || { echo "::error::Missing NSLocalNetworkUsageDescription in Info.plist"; exit 1; }
+          echo "Verified BIBLE_BRAIN_API_KEY and macOS Info.plist permissions."
+      - name: Package macOS .dmg with hdiutil and upload to Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOS_TARGET: ${{ inputs.macos_target || 'aarch64-apple-darwin' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./package.json').version")
+          ARCH=$([ "$MACOS_TARGET" = "aarch64-apple-darwin" ] && echo "aarch64" || echo "x64")
+          APP_BUNDLE="src-tauri/target/${MACOS_TARGET}/release/bundle/macos/Lifestone.app"
+          DMG_NAME="Lifestone_${VER}_${ARCH}.dmg"
+          STAGE_DIR=$(mktemp -d)
+          trap 'rm -rf "$STAGE_DIR"' EXIT
+          cp -R "$APP_BUNDLE" "$STAGE_DIR/Lifestone.app"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "Lifestone ${VER}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_NAME"
+          ls -lh "$DMG_NAME"
+          gh release upload "v${VER}" "$DMG_NAME" --clobber
+          echo "Uploaded $DMG_NAME to release v${VER}."
